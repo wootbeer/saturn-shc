@@ -194,6 +194,9 @@ static int always_first(bblock *b) {
   }
   flag = node->flag;
 """),
+    # 4: `x & 0xffff` stays an and, with H'0000FFFF from the pool; 8: `x &= 0xffff` too. (5.0 makes a conversion, extu.w.)
+    ('shcmdl','simplify_bitand_bitor',"      uVar5 = is_const_value(piVar4,0xffff,node->type);\n","      uVar5 = is_const_value(piVar4,0xffff,node->type);\n      if (uVar5 != 0 && (old_setting(\"MDL_OLD_MASK\") & 4)) return node;\n"),
+    ('shcmdl','simplify_and_or_assign',"      uVar2 = is_const_value(piVar1,0xffff,node->type);\n","      uVar2 = is_const_value(piVar1,0xffff,node->type);\n      if (uVar2 != 0 && (old_setting(\"MDL_OLD_MASK\") & 8)) return node;\n"),
     # GEN_OLD_R0: a byte or word at @(d,rN) is loaded to r0 only. Where 5.0 then keeps it there, the older one copies it: 1: the right side
     # of an assignment; 2, 4: right and left side of an operator; 8: a tested value; 16: a conversion
     ('shcgen','generate_assign_node','          }\n        }\n        node->desc->pref_regs = 1;\n','          }\n        }\n        if (!(old_setting("GEN_OLD_R0") & 1)) node->desc->pref_regs = 1;\n'),
@@ -270,7 +273,7 @@ static int always_first(bblock *b) {
     ('shcpep','retarget_result_to_copy_destination','(dst_reg = register_referenced_between(node,start,to,dst_reg), dst_reg == \'\\0\')','(dst_reg = register_referenced_between(node,start,old_setting("PEP_OLD_COPY") & 2 && to->op == OP_MOV_LOC && find_previous_old(node,to) && find_previous_old(node,to) != start ? find_previous_old(node,to) : to,dst_reg), dst_reg == \'\\0\')'),
     ('shcpep','retarget_result_to_copy_destination','int __cdecl retarget_result_to_copy_destination(code_node *node)','static psd *find_previous_old(code_node *node, psd *rec) {\n  psd *p = node->psd, *n;\n  while (p && (n = find_next_psd_record(node, p)) != rec) p = n;\n  return p;\n}\nint __cdecl retarget_result_to_copy_destination(code_node *node)'),
     # PEP_OLD_MERGE: blocks are joined again after the jumps to jumps are shortened, so the slot of the second one's jump is filled
-    ('shcpep','optimize_current_node_list','    PEPPOST(5, optimize_flow_graph());\n','    PEPPOST(5, optimize_flow_graph());\n    if (old_setting("PEP_OLD_MERGE") & 2) delete_dead_labels_from_node_list();\n    if (old_setting("PEP_OLD_MERGE") & 1) merge_fallthrough_blocks_and_drop_unused_labels();\n'),
+    ('shcpep','optimize_current_node_list','    PEPPOST(5, optimize_flow_graph());\n','    PEPPOST(5, optimize_flow_graph());\n    if (old_setting("PEP_OLD_MERGE") & 2) delete_dead_labels_from_node_list();\n    if (old_setting("PEP_OLD_JUMP") & 256) { extern int old_last_branches; symbol *y;\n      old_last_branches = 1;\n      for (pcVar1 = g_current_node_list; pcVar1 != (code_node *)0x0; pcVar1 = pcVar1->next_block) if (pcVar1->labno) {\n        for (y = g_symbol_hash[pcVar1->labno % 0x3fd]; y && y->number != pcVar1->labno; y = y->hash_next);\n        if (y && y->label_psd && y->label_psd->op == OP_LABEL) delete_branch_to_next_label(y->label_psd); }\n      old_last_branches = 0; }\n    if (old_setting("PEP_OLD_MERGE") & 1) merge_fallthrough_blocks_and_drop_unused_labels();\n'),
     # PEP_OLD_LEAVE: freeing the stack frame uses r15 only, not all memory, so a store may go behind the rts after it
     ('shcpep','add_epilogue_register_masks','      g_branch_defs_hi = g_branch_defs_hi | g_reg_mask_table[0x7f];\n      g_branch_uses_hi = g_branch_uses_hi | g_reg_mask_table[0x7f];\n','      if (old_setting("PEP_OLD_LEAVE") == 0) {\n      g_branch_defs_hi = g_branch_defs_hi | g_reg_mask_table[0x7f];\n      g_branch_uses_hi = g_branch_uses_hi | g_reg_mask_table[0x7f]; }\n'),
     # GEN_OLD_JUMPREG: the register kept for a jump that may turn out too far for bra doesn't count as the one chosen last. 1: the jump over
@@ -469,6 +472,38 @@ static int jump_crosses_loop(flow_block *from, flow_block *to)
   return !b->prev || !(b->prev->flags & 1);    /* a switch's comparisons jump back too, but no case runs into them */
 }
 char __cdecl simplify_flow_block(flow_block *block)"""),
+    # PEP_OLD_JUMP 256: the last bt of a switch's comparisons is dropped where its case only jumps to what follows
+    ("shcpep", "delete_branch_to_next_label", "int __cdecl delete_branch_to_next_label(psd *label_rec)", """int old_last_branches;
+static int only_jumps_to(code_node *branch, short from, short to) {
+  code_node *b; psd *p;
+  for (b = g_current_node_list; b && b->labno != from; b = b->next_block) if (b == branch) return 0;    /* a switch's comparisons jump back */
+  while (b && !block_has_code_records(b)) b = b->next_block;
+  if (!b) return 0;
+  for (p = b->psd; p && (p->op == OP_LABEL || p->op == OP_CLABEL || p->op == OP_DLABEL || p->op == OP_LINE); p = find_next_psd_record(b, p));
+  return p && p->op == OP_JUMP && p->ea1 && p->ea1->labels && p->ea1->labels->labno1 == to;
+}
+/* nothing leads to that case any more: it goes too */
+static void drop_empty_case(short number) {
+  code_node *b, *c, *before = 0; symbol *y; psd *p;
+  for (y = g_symbol_hash[number % 0x3fd]; y && y->number != number; y = y->hash_next);
+  for (b = g_current_node_list; b && b->labno != number; b = b->next_block) if (block_has_code_records(b)) before = b;
+  if (!y || y->ref_count || !b || !before || !block_has_code_records(b)) return;
+  for (c = before->next_block; c != b; c = c->next_block) if (c->labno) {      /* another case that is just as empty */
+    for (y = g_symbol_hash[c->labno % 0x3fd]; y && y->number != c->labno; y = y->hash_next);
+    if (y && y->ref_count) return;
+  }
+  p = find_block_final_record(before);
+  if (!p || p->op != OP_JUMP && p->op != OP_RETURN) return;
+  p = find_block_final_record(b);
+  release_label_refs_of_record(p, 2);
+  delete_psd_record(p);
+  b->target_labno = 0;
+}
+int __cdecl delete_branch_to_next_label(psd *label_rec)"""),
+    ("shcpep", "delete_branch_to_next_label", "      if (*(short *)&label_rec->ea1 == dest_labno && !(op == OP_JUMP &&",
+     "      if ((old_last_branches ? (op == OP_JUMPT || op == OP_JUMPF) && only_jumps_to(prev_block, dest_labno, *(short *)&label_rec->ea1) : *(short *)&label_rec->ea1 == dest_labno) && !(op == OP_JUMP &&"),
+    ("shcpep", "delete_branch_to_next_label", "    if (prev_block != (code_node *)0x0) {\n      delete_trailing", "    if (prev_block != (code_node *)0x0 && !old_last_branches) {\n      delete_trailing"),
+    ("shcpep", "delete_branch_to_next_label", "        release_label_refs_of_record(rec,release_mode);", "        release_label_refs_of_record(rec,release_mode);\n        if (old_last_branches) drop_empty_case(dest_labno);"),
     # PEP_OLD_JUMP 128: but the jump to an empty default behind a switch's comparisons isn't kept
     ("shcpep", "simplify_flow_block",
      """keep_jump_to_next((int *)block) ||""",

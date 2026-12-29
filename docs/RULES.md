@@ -37,8 +37,9 @@ From Sega's library:
   `mov.l =table,r3 / ... / add r3,r4 / jsr @r2`. 24 of 24 in the game. An address that came from memory doesn't count: `r3` again, 49 of 49.
   For anything but the call's address it only gives way to `r2`: if that is no good either, the table's register is taken before `r1`.
 - **Copying a struct** calls `_quick_mvn` or `_slow_mvn`, whatever its length. There is no `_quick_odd_mvn` or `_quick_evn_mvn` yet (`GEN_OLD_COPY=3`).
-- **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=165`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
+- **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=421`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
   that return. A branch that leaves a loop through its `break` isn't shortened, nor one to a written `break` at the end of a `switch` (`PEP_OLD_THREAD=7`), and there is no jump to an empty `default`.
+  In a `switch`, the last comparison's `bt` goes when its case only jumps to what follows: `case 1: break;` at the end leaves `cmp/eq #1,r0` alone (256).
 - **Bytes and words at `@(d,rN)`** can be loaded to r0 only. They are copied to another register at once, 5.0 goes on in r0
   (`GEN_OLD_R0=103`), and a value isn't made in r0 because it will be stored there: `or r3,r2 / extu.w r2,r2 / mov r2,r0 / mov.w r0,@(2,r14)`.
 - **Extensions** (`GEN_OLD_EXT=7`): chars and shorts are extended before they are compared or tested, and so is an int put into one, before
@@ -52,7 +53,9 @@ From Sega's library:
   all its uses and there was a choice of ways to get there, at the entry (`MDL_OLD_START=7`). From five routines of the game; the library has no case.
 - **Conversions** (`MDL_OLD_CAST=64`): an operation on chars and shorts is done in 32 bits with its `extu` and `exts`; 5.0 makes it
   narrower. `x op= y` is made narrower by both.
-- `x &= ~0x26` with a 16-bit x is `mov #-39`, 5.0 loads H'0000FFD9 (`MDL_OLD_MASK=3`).
+- `x &= ~0x26` with a 16-bit x is `mov #-39`, 5.0 loads H'0000FFD9 (`MDL_OLD_MASK` 1 and 2 of 15).
+- `x & 0xffff` is `and` with H'0000FFFF from the pool, also as `x &= 0xffff` (`MDL_OLD_MASK` 4 and 8); 5.0 makes it `extu.w`, and so does the arcade's.
+  So an `extu.w` in old code comes from an unsigned short, never from a mask.
 - **Masks** (`MDL_OLD_IMM=1`, with the 4 above 5): in `(x & 4) == 4` the 4 is used twice and gets a register (`mov #4,r7 / and r7,r3 / cmp/eq r7,r3`). 5.0
   takes the second one for an immediate that costs nothing (`and #4,r0 / cmp/eq #4,r0`). The game has 30 of the first kind and 3 of
   the second, as the atolm project (Panzer Dragoon Saga) counted before us. DMA: 0.733 to 0.881 with this rule alone. Only the same constant counts:

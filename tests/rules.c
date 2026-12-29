@@ -91,3 +91,8 @@ void of_table(Beast *b) { other(places[b->p[2]]); }
 /* a struct is copied by _quick_mvn */
 typedef struct { long v[5]; } Five;
 void copy_five(Five *a, Five *b) { *a = *b; }
+/* the last case only breaks: it is compared, but there is no branch */
+extern long done;
+void last_breaks(Beast *b) { switch (b->m) { case 0: done = 1; break; case 1: break; } done = 2; }
+/* a mask stays a mask */
+unsigned long low_half(unsigned long *p) { *p &= 0xffff; return p[1] & 0xffff; }
