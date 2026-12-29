@@ -99,4 +99,4 @@ SBL_DIR=/path/to/SEGALIB python3 tools/shcfit.py
 gibletto and everyone behind the SHC 5.0 sources; reshaped's kodachi and shckit; blythos' atolm (Panzer Dragoon Saga), for the
 search for the compiler; decomp.me; decompals' wibo.
 
-Our own part is under the GPL, version 3: see [COPYING](COPYING).
+Our own part is under the MIT license: see [LICENSE](LICENSE). It doesn't cover the lines quoted from the base, see above.
