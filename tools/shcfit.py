@@ -99,12 +99,12 @@ def compile_(folder,name,env,opts,pads):
     keep=W+'/keep/'+key[:2]+'/'+key
     if os.path.exists(keep): return open(keep,encoding='latin1').read()
     t=W+'/run/%s.%d'%(key,os.getpid()); e=dict(os.environ,SHC_LIB=T.SHC,SHC_TMP=t,TMP=t,SHC_ALIGN_FILE='pads',**env); why=''
-    for turn in range(8):               # wibo hangs now and then
+    for turn in range(8):               # wibo hangs now and then; a big file takes its time
         shutil.rmtree(t,ignore_errors=True); os.makedirs(t)
         for h in os.listdir(d):
             if not h.endswith('.c') or h==name+'.c': os.symlink(d+'/'+h,t+'/'+h)
         open(t+'/pads','w').write(''.join('%s %d\n'%q for q in pads.items() if q[1]))
-        try: r=subprocess.run((T.RUN+[T.SHC+'/shc.exe'] if os.path.exists(T.SHC+'/shc.exe') else [T.SHC+'/shc'])+opts+['-code=asmcode',name+'.c'],cwd=t,env=e,capture_output=True,timeout=2+turn)
+        try: r=subprocess.run((T.RUN+[T.SHC+'/shc.exe'] if os.path.exists(T.SHC+'/shc.exe') else [T.SHC+'/shc'])+opts+['-code=asmcode',name+'.c'],cwd=t,env=e,capture_output=True,timeout=2+turn+len(open(d+'/'+name+'.c','rb').read())//2000)
         except subprocess.TimeoutExpired: why='hangs'; continue
         why=(r.stdout+r.stderr).decode("latin1"); why=" ".join(re.findall(r".*\([EF]\)[^\n]*",why)) or why[-300:]
         if os.path.exists(t+'/'+name+'.src'): break
