@@ -12,7 +12,10 @@ CC='i686-w64-mingw32-gcc'
 FL=['-c','-w','-O0','-std=gnu89','-fcommon','-fno-strict-aliasing','-fwrapv','-fno-builtin','-mno-ms-bitfields','-DSHC_REBUILD_UPDATED=1','-DSHC_REBUILD_DIAG=1','-fno-stack-protector','-mno-sse','-fno-omit-frame-pointer']
 # Settings of our own for an SHC older than 5.0; each is off unless set. (stage, file, text, instead of it)
 OLD=[
-    # GEN_OLD_INDEX: a table's address isn't put into r0 to read by @(r0,index): 1 a symbol's, 2 a number (a load), 4 a number (a store)
+    # GEN_OLD_INDEX: a table's address isn't put into r0 to read by @(r0,index): 1 a symbol's, 2 a number (a load), 4 a number (a store);
+    # 8: where p->table[3] is too far away for @(disp,rN), its address is added up, not p->member's: that goes through r0 as in 5.0
+    ('shcgen','fold_large_displacement_into_r0_index','  sVar1 = classify_address_operand(left);','  if (old_setting("GEN_OLD_INDEX") & 8) return 0;\n  sVar1 = classify_address_operand(left);'),
+    ('shcgen','fold_address_add_sub','displacement_ok_for_dereference(node,fold_flags & 4);','displacement_ok_for_dereference(node,old_setting("GEN_OLD_INDEX") & 16 ? 0 : fold_flags & 4);'),
     ('shcgen','fold_address_add','    if (MEM_INDEX_PLAIN(node,left,right,left_class)) {','    if (left_class == 7 && right_class == 1 && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n    if (MEM_INDEX_PLAIN(node,left,right,left_class)) {'),
     ('shcgen','fold_address_add','    if (MEM_INDEX_PLAIN(node,left,right,right_class)) {','    if (right_class == 7 && left_class == 1 && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n    if (MEM_INDEX_PLAIN(node,left,right,right_class)) {'),
     ('shcgen','fold_address_add','  STORE_INDEX_TRACE(node,left,right,left_class,right_class,','    if (pgVar9->op == IL_ASTER) {\n      int number = left_class == 3 || right_class == 3 ? (left_class == 3 ? peVar7 : peVar6)->disp : 0;\n      if ((left_class == 1 || right_class == 1) && (left_class == 7 || right_class == 7) && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n      if ((left_class == 7 || right_class == 7) && number != (short)number && (old_setting("GEN_OLD_INDEX") & (pgVar9->parent && pgVar9->parent->op == IL_ASSIGN && pgVar9->parent->child == pgVar9 ? 4 : 2))) return 0;\n    }\n  STORE_INDEX_TRACE(node,left,right,left_class,right_class,'),
@@ -66,10 +69,6 @@ OLD=[
     if (op == OP_JMP) keep = old & 64;
     else if (last < (old_setting("ASM_OLD_WINDOW") ? old_setting("ASM_OLD_WINDOW") : 32) - 1 && op != OP_BRA && op != OP_BT && op != OP_BF && op != OP_BSR && op != OP_BT_S && op != OP_BF_S && op != OP_BSRF &&
              op != OP_BRAF && op != OP_JSR && op != OP_RTS && op != OP_RTE && op != OP_TRAPA && op != OP_B_ASM && op != OP_C_JMP) keep = old & 32;
-    if (op == OP_SHAL || op == OP_SHAR || op == OP_SHLL || op == OP_SHLR) {
-      int full = old_setting("ASM_OLD_FULL");
-      if (full & 2 && last == 31) keep = 0;
-    }
     if (old & 128) for (k = 0; k <= last; k++) if (g_pipeline_window[k].rec.op == OP_STC || g_pipeline_window[k].rec.op == OP_LDC) keep = 1;
     if (op == OP_BRA && old & 256 || old & 512) keep = 1;
     if (keep) for (k = 0; k < last; k++) add_pipeline_dependency_edge(k, k + 1);
@@ -94,7 +93,8 @@ OLD=[
         }
 """),
     # GEN_OLD_LEFT, operators with both sides in memory: the left side is loaded first and gets the first register.
-    # 1: == != < <= > >=; 2: + (not -); 4: *; 8: & | ^; 16: << by a variable; 32: both copies are noted as known, not only the first; 64: -
+    # 1: == != < <= > >=; 2: + (not -); 4: *; 8: & | ^; 16: << by a variable; 32: both copies are noted as known, not only the first; 64: -;
+    # 128: a product goes to the register of its left side; 256: and the right side stays known
     ('shcgen','generate_operator_by_template','// entry: 00422180',"""static void left_first(unsigned a, int both) {
   tmpl_header *t = (tmpl_header *)SD(a); tmpl_entry *e = t->entries; unsigned short k; int i;
   k = e[0].opnd[0]; e[0].opnd[0] = e[1].opnd[0]; e[1].opnd[0] = k;
@@ -113,9 +113,17 @@ static void old_templates(void) {
   if (v & 8) left_first(0x450058, b);
   if (v & 16) left_first(0x44f5a8, b);
   if (v & 64) left_first(0x44d8a0, b);
+  if (v & 128) {    /* a product goes to the register of the left side, not to one of its own */
+    tmpl_header *t = (tmpl_header *)SD(0x44dde8); int right = v & 256 ? 4 : 0;
+    t->reg_spec[2] = 0; t->entries[3].opnd[1] = 0x5e; t->result = 3; t->opnd_spec_left = 0; t->opnd_spec_right = right;
+  }
 }
 // entry: 00422180"""),
     ('shcgen','generate_operator_by_template',"  left_target_reg = -1;\n  right_target_reg = -1;","  old_templates();\n  left_target_reg = -1;\n  right_target_reg = -1;"),
+    # GEN_OLD_COPY, copying a struct: 1: longs always by _quick_mvn, there are no _quick_odd_mvn and _quick_evn_mvn; 2: never written out
+    ('shcgen','select_copy_routine',"    if (node->val < 0x41) {","    if (node->val < 0x41 && !(old_setting(\"GEN_OLD_COPY\") & 1)) {"),
+    ('shcgen','select_aggregate_assign_template',"  if (g_request->switch_density_rule == 0) goto LAB_004318fd;","  if (g_request->switch_density_rule == 0 || old_setting(\"GEN_OLD_COPY\") & 2) goto LAB_004318fd;"),
+    ('shcgen','select_move_template',"  if (g_request->switch_density_rule == 0) goto LAB_0042e6ce;","  if (g_request->switch_density_rule == 0 || old_setting(\"GEN_OLD_COPY\") & 2) goto LAB_0042e6ce;"),
     # GEN_OLD_PICK, choices of a register: 1: a value to be tested goes to r0, even if r0 was chosen last; 2: the address of a
     # routine to call goes to r3, even if r3 was chosen last
     ('shcgen','assign_condition_value_registers',"      uVar4 = reg_bits;\n      excluded_mask = result_reg_exclusion_mask(node);\n      regtrace","      uVar4 = reg_bits | old_setting(\"GEN_OLD_PICK\") & 1;\n      excluded_mask = result_reg_exclusion_mask(node);\n      regtrace"),
@@ -124,6 +132,8 @@ static void old_templates(void) {
     ('shcgen','choose_move_entry_register',"      uVar2 = ea_register_mask(dst);\n      reg = choose_general_register(avoid_mask | (ushort)uVar2,reg,(char)reg);","      uVar2 = ea_register_mask(dst);\n      if (old_setting(\"GEN_OLD_PICK\") & 4 && (dst->type & 0x1f) == 1 && dst->base >= 0 && dst->base < 15 && (old_setting(\"GEN_OLD_PICK\") & 128 || !(excluded & 1 << dst->base))) reg = dst->base;\n      else { char last = g_last_chosen_reg;\n        if (old_setting(\"GEN_OLD_LAST\") & 4) g_last_chosen_reg = -1;\n        reg = choose_general_register(avoid_mask | (ushort)uVar2,reg,(char)reg);\n        if (old_setting(\"GEN_OLD_LAST\") & 8) g_last_chosen_reg = last; }"),
     # PEP_OLD_JUMP, what is not done to jumps: 1: sent on where their target only jumps; 2: that for bt and bf only; 4: bt over a bra
     # turned into one bf; 8: a jump to what follows dropped; 16: a block moved to behind the jump to it
+    # PEP_OLD_SLOT, 4: what is stored by the register gbr is not put behind a jump
+    ('shcpep','select_delay_slot_record',"    if ((((selected == '\\x01') && (op = cand->op, op != OP_NON_A0)) && (op != OP_NON_30)) &&","    if ((old_setting(\"PEP_OLD_SLOT\") & 4) && cand->ea2 && ((cand->ea2->type & 0x1f) == 0xb || (cand->ea2->type & 0x1f) == 0xc)) selected = '\\0';\n    if ((((selected == '\\x01') && (op = cand->op, op != OP_NON_A0)) && (op != OP_NON_30)) &&"),
     ('shcpep','rewrite_branch_target_chains','  prev_block = (code_node *)0x0;\n  if (((byte)g_stage','  if (old_setting("PEP_OLD_JUMP") & 1 || old_setting("PEP_OLD_JUMP") & 2 && rec && (rec->op == OP_JUMPT || rec->op == OP_JUMPF)) return 0;\n  prev_block = (code_node *)0x0;\n  if (((byte)g_stage'),
     ('shcpep','invert_cond_branch_over_jump','  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_d_condbr_start','  if (old_setting("PEP_OLD_JUMP") & 4) return 0;\n  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_d_condbr_start'),
     ('shcpep','delete_branch_to_next_label','  release_mode = 2;\n  rec = ','  if (old_setting("PEP_OLD_JUMP") & 8) return 0;\n  release_mode = 2;\n  rec = '),
@@ -196,8 +206,8 @@ static int always_first(bblock *b) {
     ('shcmdl','is_immediate_operand','// entry: ','static il_node *old_const(il_node *n) {\n  while (n && n->op == IL_CAST) n = n->child;\n  if (n && n->op == IL_ID) n = find_constant_value(n);\n  return n && n->op == IL_CONST ? n : (il_node *)0x0;\n}\n/* is the mask that constant? Asked again when both are names for registers: then what was seen the first time counts */\nstatic int old_same(il_node *op, il_node *mask, uint value) {\n  il_node *c = old_const(mask->child->next);\n  if (!c) c = old_const(mask->child);\n  if (c) op->unknown_0e[0] = c->val == (int)value ? 1 : 2;\n  return op->unknown_0e[0] != 2;\n}\n// entry: '),
     ('shcmdl','is_immediate_operand','  case IL_EQ:\n  case IL_NE:\n    if ((-0x81 < (int)value) && ((int)value < 0x80)) {\n','  case IL_EQ:\n  case IL_NE:\n    if ((op->op & IL_NON_F8) == IL_EQ && operand_no == 2) {\n      int old = old_setting("MDL_OLD_IMM"); il_node *l = op->child;\n      while (l->op == IL_CAST) l = l->child;\n      if (l->op == IL_B_AND && (old & 2 || old & 1 && old_same(op, l, value))) return 0;\n    }\n    if ((-0x81 < (int)value) && ((int)value < 0x80)) {\n'),
     # PEP_OLD_SLOT, what isn't put behind a bt or bf from where the two ways meet: 1: anything; 2: with an else
-    ('shcpep','fill_cond_branch_slot_from_target','  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_delaymov_start','  { int old = old_setting("PEP_OLD_SLOT"); if (old == 1) return 0; }\n  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_delaymov_start'),
-    ('shcpep','fill_cond_branch_slot_from_target','  if ((((fall_block != (code_node *)0x0) && (fall_block->labno == 0)) &&','  if (old_setting("PEP_OLD_SLOT") == 2 && fall_block != (code_node *)0x0 && fall_block->target_labno != 0) return 0;\n  if ((((fall_block != (code_node *)0x0) && (fall_block->labno == 0)) &&'),
+    ('shcpep','fill_cond_branch_slot_from_target','  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_delaymov_start','  { int old = old_setting("PEP_OLD_SLOT"); if ((old & 3) == 1) return 0; }\n  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_delaymov_start'),
+    ('shcpep','fill_cond_branch_slot_from_target','  if ((((fall_block != (code_node *)0x0) && (fall_block->labno == 0)) &&','  if ((old_setting("PEP_OLD_SLOT") & 3) == 2 && fall_block != (code_node *)0x0 && fall_block->target_labno != 0) return 0;\n  if ((((fall_block != (code_node *)0x0) && (fall_block->labno == 0)) &&'),
     # PEP_OLD_CONST: in x &= c and x |= c the constant is loaded before the r0 of the variable's @(r0,rN): 1: &=; 2: |=
     ('shcpep','fill_branch_delay_slots','// entry: 00415860\n','static int old_imm(psd *r) {     /* the register a record loads a constant into, or -1 */\n  if (r == (psd *)0x0 || r->op != OP_MOV && r->op != OP_MOVI || r->ea1 == (ea *)0x0 || r->ea2 == (ea *)0x0 || (r->ea1->type & 0x1f) != 7 || (r->ea2->type & 0x1f) != 1) return -1;\n  return r->ea2->base;\n}\nstatic void old_const_first(code_node *n) {\n  int bits = old_setting("PEP_OLD_CONST"); psd *a, *b, *c, *d, t; ea *e;\n  if (bits == 0) return;\n  for (; n != (code_node *)0x0; n = n->next_block) {\n    for (a = n->psd; a != (psd *)0x0; a = find_next_psd_record(n,a)) {\n      if (old_imm(a) != 0 || (b = find_next_psd_record(n,a)) == (psd *)0x0 || old_imm(b) < 1 || (c = find_next_psd_record(n,b)) == (psd *)0x0) continue;\n      if (c->op != OP_MOV || c->ea1 == (ea *)0x0 || c->ea2 == (ea *)0x0 || (c->ea1->type & 0x1f) != 9 || (c->ea2->type & 0x1f) != 1) continue;\n      if ((d = find_next_psd_record(n,c)) == (psd *)0x0 || d->op != OP_AND && d->op != OP_OR || d->ea1 == (ea *)0x0 || d->ea2 == (ea *)0x0) continue;\n      if (!(d->op == OP_AND && bits & 1 || d->op == OP_OR && bits & 2) || (e = d->ea1, (e->type & 0x1f) != 1) || e->base != old_imm(b) || (d->ea2->type & 0x1f) != 1 || d->ea2->base != c->ea2->base) continue;\n      t = *a; *a = *b; *b = t;\n    }\n  }\n}\n// entry: 00415860\n'),
     ('shcpep','fill_branch_delay_slots',"  filled = '\\0';\n  do {\n","  filled = '\\0';\n  old_const_first(list);\n  do {\n"),
@@ -301,14 +311,17 @@ static int always_first(bblock *b) {
     ('shcmdl','optimize_function','find_dt_opt_loops(g_loop_tree);\n','if (!(old_setting("MDL_NO") & 1024)) find_dt_opt_loops(g_loop_tree);\n'),
     ('shcmdl','optimize_function','  }\n  while (eliminate_dead_stores(), g','  }\n  while ((old_setting("MDL_NO") & 2048 ? (void)(g_tree_changed = 0) : (void)eliminate_dead_stores()), g'),
     ('shcmdl','optimize_function','  count_global_expressions();\n','  if (!(old_setting("MDL_NO") & 4096)) count_global_expressions();\n'),
+    # MDL_OLD_DOWN, a loop of which two rounds are written out: 1: with i >= 0 it keeps its test at the end and a jump to it; 2: with any number
+    ('shcmdl','select_loops_to_invert',"               (expr->op == IL_CONST)) {\n","               (expr->op == IL_CONST)) {\n              if (expr->op == IL_CONST && lhs->op == IL_ID && (old_setting(\"MDL_OLD_DOWN\") & 2 || old_setting(\"MDL_OLD_DOWN\") & 1 && expr->parent->op == IL_GE)) return;\n"),
     # MDL_OLD_IV: 1: an expression of a loop's counter stops being one where the counter, a char or short, is extended. 2: a counter is 32 bits
     ('shcmdl','scan_derived_induction_expr',"    if ((rank == '\\x03') || (child_rank < rank)) {\n",
      "    if (old_setting(\"MDL_OLD_IV\") & 1 && child_rank < rank) { node->ivno = 0; return; }\n    if ((rank == '\\x03') || (child_rank < rank)) {\n"),
     ('shcmdl','find_basic_induction_vars',"    if ((kind != 0x28) && (kind != 0x30)) {\n",
      "    if ((kind != 0x28) && (kind != 0x30) && !(old_setting(\"MDL_OLD_IV\") & 2 && kind < 0x10)) {\n"),
-    # 4: i * 4 (an array's index) isn't stepped, i << 2 is. 8: only in a loop whose number of rounds is known. 16: no address is stepped
+    # 4: i * 4 (an array's index) isn't stepped, i << 2 is. 8: only in a loop whose number of rounds is known. 16: no address is stepped.
+    # 32: i * size that two uses share is stepped after all, if the loop counts down
     ('shcmdl','scan_derived_induction_expr',"  operand = node->child->next;\n  if ((operand->op == IL_CONST)",
-     "  if (old_setting(\"MDL_OLD_IV\") & 4) return;\n  operand = node->child->next;\n  if ((operand->op == IL_CONST)"),
+     "  if ((old_setting(\"MDL_OLD_IV\") & 4) && !((old_setting(\"MDL_OLD_IV\") & 32) && g_cur_loop->lstep < 0 && node->parent && node->parent->op == IL_ASSIGN && node->parent->child != node)) return;\n  operand = node->child->next;\n  if ((operand->op == IL_CONST)"),
     ('shcmdl','scan_derived_induction_expr',"  first_ivno = operand->ivno;\n","  if (old_setting(\"MDL_OLD_IV\") & 16 && ty >= 0x40) return;\n  first_ivno = operand->ivno;\n"),
     ('shcmdl','optimize_loop_induction',"  g_cur_loop = lp;\n","  if (old_setting(\"MDL_OLD_IV\") & 8 && lp->repet <= 0) return;\n  g_cur_loop = lp;\n"),
     # MDL_OLD_ONCE: 1: nothing is taken out of a loop that runs once, `do { } while (0)`
@@ -436,7 +449,8 @@ static int always_first(bblock *b) {
      """  g_var_gpr_mask = saved_var_gpr_mask;
   OLD_CHAIN(1)
 """),
-    # PEP_OLD_THREAD: a branch to a block that only jumps on isn't sent on when that jump 1: leaves a loop, 2: goes back to its top
+    # PEP_OLD_THREAD: a branch to a block that only jumps on isn't sent on when that jump 1: leaves a loop, 2: goes back to its top,
+    # 4: is a break written at the end of a switch
     ("shcpep", "simplify_flow_block",
      """!pep_no_thread_here((int *)block, (int *)pfVar1) &&""",
      """!pep_no_thread_here((int *)block, (int *)pfVar1) && !jump_crosses_loop(block, pfVar1) &&"""),
@@ -450,6 +464,7 @@ static int jump_crosses_loop(flow_block *from, flow_block *to)
   if (comes_before(to, from)) return rule & 2;
   b = to->prev;    /* what follows a loop follows its jump back */
   if (!(rule & 1) || !b || !b->target || !comes_before(b->target, from)) return 0;
+  if (rule & 4 && b->target->prev && !(b->target->prev->flags & 1)) { psd *own = find_block_final_record(from->code), *test = find_block_final_record(to->prev->code); if (own && test && own->expno != test->expno) return 1; }
   while (b->prev && b->code && !b->code->labno) b = b->prev;
   return !b->prev || !(b->prev->flags & 1);    /* a switch's comparisons jump back too, but no case runs into them */
 }
@@ -512,6 +527,28 @@ choose_move_entry_register
     ("shcgen", "rank_register_choice",
      """    if ((reg < 4) && (((contents""",
      """    if ((reg < 4) && !(old_setting("GEN_OLD_RANK") & 64) && (((contents"""),
+    # GEN_OLD_TABLE: a scratch register that a table's address was added from isn't chosen again before the call, if another will do;
+    # 1: for the address of the routine to call; 2: for anything else
+    ('shcgen','rank_register_choice','// entry: ','int old_tables, old_callee;\n// entry: '),
+    ('shcgen','rank_register_choice',"  if ((reg == 1) && (old_setting(\"GEN_OLD_RANK\") & 2)) {\n","  if (contents != g_fpr_contents && (bit & old_tables) && (old_setting(\"GEN_OLD_TABLE\") & (old_callee ? 1 : 2))) return 5;\n  if ((reg == 1) && (old_setting(\"GEN_OLD_RANK\") & 2)) {\n"),
+    ('shcgen','choose_call_registers','// entry: ','extern int old_callee;\n// entry: '),
+    ('shcgen','choose_call_registers',"g_last_chosen_reg = -1;\n    reg = choose_general_register(1,0,'\\0');","g_last_chosen_reg = -1;\n    old_callee = 1; reg = choose_general_register(1,0,'\\0'); old_callee = 0;"),
+    ('shcgen','generate_statement_expression','// entry: ','extern int old_tables;\n// entry: '),
+    ('shcgen','generate_statement_expression','  saved_gpr_mask = g_used_gpr_mask;','  old_tables = 0;\n  saved_gpr_mask = g_used_gpr_mask;'),
+    ('shcgen','generate_ordinary_call','// entry: ','extern int old_tables;\n// entry: '),
+    ('shcgen','generate_ordinary_call','  invalidate_register_contents(0xf000f);','  invalidate_register_contents(0xf000f); old_tables = 0;'),
+    ('shcgen','generate_operator_by_template','// entry: ',"""extern int old_tables;
+static void old_table(gen_node *n) {      /* an address that is a number or a symbol, added to a register: which one held it */
+  gen_node *c; int k;
+  if (n->op != IL_ADD || (n->type & 0xf8) != 0x40 && (n->type & 0xe0) != 0x80 || !n->child) return;
+  for (c = n->child; c; c = c->next) {
+    k = c->desc->value.type & 0x1f;
+    if ((k == 7 || k == 0xd) && ((c->type & 0xf8) == 0x40 || (c->type & 0xe0) == 0x80 || c->desc->value.labels))
+      for (k = 0; k < 4; k++) if (n->desc->regs_2c[k] > 0 && n->desc->regs_2c[k] < 4) old_tables |= 1 << n->desc->regs_2c[k];
+  }
+}
+// entry: """),
+    ('shcgen','generate_operator_by_template',"\n  RIGHT_FIRST_DROP_PENDING();","\n  if (old_setting(\"GEN_OLD_TABLE\")) old_table(node);\n  RIGHT_FIRST_DROP_PENDING();"),
     # GEN_OLD_JUMPREG 32: nor does the one of a conditional branch
     ("shcgen", "prepare_comparison_node",
      """    reg = choose_general_register((ushort)excluded,mask,cVar2);
@@ -619,15 +656,29 @@ uint __cdecl decide_literal_pool_placement(psd *rec,FILE *lit_out)
     }
   }
 """),
-    # ASM_OLD_FULL=1: where the scheduler's 32 entries (the routine's label is one) end in the middle of a block, the last one stays last
-    # &2: they are only scheduled at all if that one is a shift (one routine of the game); otherwise ASM_OLD_WINDOW=33 leaves them in their order
+    # ASM_OLD_FULL, where the scheduler's 32 entries (the routine's label is one) end in the middle of a block: 1: it takes the addresses
+    # after them for 2 more than they are; 2: the last instruction that sets T, and all behind it, stay where they are. Without one, all do
     ("shcasm", "mark_pipeline_tail_barrier",
      """  last_index = (short)g_pipeline_window_last_index;
 """,
      """  last_index = (short)g_pipeline_window_last_index;
-  if (old_setting("ASM_OLD_FULL") && last_index == 31) {
-    g_pipeline_window[last_index].setreg[0] = g_pipeline_window[last_index].setreg[1] = 0xffffffff;
-    g_pipeline_window[last_index].flags |= 0x4000;
+  if (old_setting("ASM_OLD_FULL") & 1) {
+    static int full;
+    if (full && g_pipeline_window[0].rec.op > OP_DUMMY_1C) g_pipeline_code_offset += 2;
+    full = last_index == 31;
+  }
+  if (old_setting("ASM_OLD_FULL") & 2 && last_index == 31) {
+    psd_op op = g_pipeline_window[31].rec.op;
+    if (op != OP_BRA && op != OP_BT && op != OP_BF && op != OP_BSR && op != OP_BT_S && op != OP_BF_S && op != OP_BSRF && op != OP_BRAF && op != OP_JSR &&
+        op != OP_JMP && op != OP_RTS && op != OP_RTE && op != OP_TRAPA && op != OP_B_ASM && op != OP_C_JMP) {
+      int k = 31;
+      if (!g_pipeline_window_ends_block) while (k > 0 && !(g_pipeline_window[k].setreg[1] & g_register_bit_masks[0])) k--;
+      else k = 0;
+      for (; k <= 31; k++) {
+        g_pipeline_window[k].setreg[0] = g_pipeline_window[k].setreg[1] = 0xffffffff;
+        g_pipeline_window[k].flags |= 0x4000;
+      }
+    }
   }
 """),
 ]

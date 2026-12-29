@@ -42,6 +42,7 @@ weighted by length. "Same code": the bytes can still differ, where a literal is 
 | + `bra` blocks in the scheduler, equal tails, endless loops, multiplication, registers taking turns, values read again | 0.869 | 312 | 57 |
 | + where the constants are written (all of `FIT` in `shcfit.py`) | 0.870 | 323 | 223 |
 | + what the game's own C showed (below) | 0.878 | 333 | 235 |
+| + tables, array elements, struct copies, loops that count down | 0.885 | 350 | 247 |
 
 Part of the third step is better measuring, not a better compiler: literals are now recognised over a whole module.
 
@@ -52,4 +53,4 @@ being changed into the older one, a rule at a time. Rules of our own are in `shc
 the longest run first and can halve the score of a routine for one block that moved. It judged two of the rules above wrongly.
 
 ## A game
-Panzer Dragoon, 146 routines written in C so far: 114 have the game's code, 52 of them to the byte (December 2026).
+Panzer Dragoon, 378 routines written in C so far: 289 have the game's code, 125 of them to the byte (December 2026).

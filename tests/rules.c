@@ -78,3 +78,16 @@ extern struct { char *to; long count; } out;
 void put_char(char c) { *out.to++ = c; out.count++; }
 /* one block has both zeros, and every way leads there: no reason to load them at the entry */
 void clear_two(long *p, long n) { p[0] = n; put(5); p[1] = 0; p[2] = 0; }
+
+/* an array's element out of reach has its address added up, a plain member is read by @(r0,rN) */
+typedef struct { short p[13], at[8], m; short bend[9], turn[8]; } Beast;
+void element(Beast *b, short *to) { to[0] = -b->at[3]; }
+void member(Beast *b, short *to) { to[0] = -b->m; }
+/* counting down, the shared index is stepped */
+void straighten(Beast *b) { int i; for (i = 7; i >= 0; i--) { b->bend[i] = 0; b->turn[i] = 0; } }
+/* the register of a table's address isn't chosen again for the call */
+extern long places[];
+void of_table(Beast *b) { other(places[b->p[2]]); }
+/* a struct is copied by _quick_mvn */
+typedef struct { long v[5]; } Five;
+void copy_five(Five *a, Five *b) { *a = *b; }

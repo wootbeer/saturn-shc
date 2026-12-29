@@ -17,7 +17,7 @@ A rule that helps one routine and harms two is the wrong rule: the cause is else
 
 ## The rules
 From Sega's library:
-- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=133622`, `ASM_OLD_WINDOW=33`). `shcfit.py order` takes the blocks that have the same instructions as
+- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=133622`, `ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=3`). `shcfit.py order` takes the blocks that have the same instructions as
   Sega's: 1274 of 1367 are in the same order. Those looked at come to the scheduler in another order. The rules:
   - at an address divisible by 4 anything may come, at the others no access to memory; so a routine must be compared where the
     library has it, modulo 4. 5.0 wants an access to memory at the first
@@ -29,12 +29,15 @@ From Sega's library:
   - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
     constants before it went
   - so is a block with `stc` or `ldc` in it, as `set_imask` makes (10 more routines, none worse)
-- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=473`, `GEN_OLD_LEFT=95`, `GEN_OLD_PICK=1695`): a tested value goes to r0; a scratch
-  register that holds a known value is as good as an empty one; the left side of `a > b`, `a + b` and `a - b` gets its register first; `*p` of
+- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=473`, `GEN_OLD_LEFT=223`, `GEN_OLD_PICK=1695`): a tested value goes to r0; a scratch
+  register that holds a known value is as good as an empty one; the left side of `a > b`, `a + b` and `a - b` gets its register first, and a product goes to the register of its left side; `*p` of
   a pointer variable is loaded into the register that held the address; the address of a call goes to r3 each time. The registers wanted for a value take turns as the others do, whatever they still hold
   (`GEN_OLD_RANK` 16 and 64). The spare register of a jump is picked as if none had been chosen before it (`GEN_OLD_JUMPREG=24320`).
+- **After `table[i]`** the register that held the table's address isn't chosen again before the next call, if another will do (`GEN_OLD_TABLE=3`):
+  `mov.l =table,r3 / ... / add r3,r4 / jsr @r2`. 24 of 24 in the game. An address that came from memory doesn't count: `r3` again, 49 of 49.
+- **Copying a struct** calls `_quick_mvn` or `_slow_mvn`, whatever its length. There is no `_quick_odd_mvn` or `_quick_evn_mvn` yet (`GEN_OLD_COPY=3`).
 - **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=165`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
-  that return. A branch that leaves a loop through its `break` isn't shortened (`PEP_OLD_THREAD=3`), and there is no jump to an empty `default`.
+  that return. A branch that leaves a loop through its `break` isn't shortened, nor one to a written `break` at the end of a `switch` (`PEP_OLD_THREAD=7`), and there is no jump to an empty `default`.
 - **Bytes and words at `@(d,rN)`** can be loaded to r0 only. They are copied to another register at once, 5.0 goes on in r0
   (`GEN_OLD_R0=103`), and a value isn't made in r0 because it will be stored there: `or r3,r2 / extu.w r2,r2 / mov r2,r0 / mov.w r0,@(2,r14)`.
 - **Extensions** (`GEN_OLD_EXT=7`): chars and shorts are extended before they are compared or tested, and so is an int put into one, before
@@ -53,13 +56,15 @@ From Sega's library:
   takes the second one for an immediate that costs nothing (`and #4,r0 / cmp/eq #4,r0`). The game has 30 of the first kind and 3 of
   the second, as the atolm project (Panzer Dragoon Saga) counted before us. DMA: 0.733 to 0.881 with this rule alone. Only the same constant counts:
   `(x & 15) == 1` compares with an immediate (four routines of the game, and `GFS_Fread` goes from 0.91 to 0.98).
-- **Slots** (`PEP_OLD_SLOT=1`): nothing from behind the `if` is put into the slot of its `bt.s` or `bf.s`.
+- **Slots** (`PEP_OLD_SLOT=5`): nothing from behind the `if` is put into the slot of its `bt.s` or `bf.s`, and no store through `gbr` into the slot of a jump.
 - `x &= c` and `x |= c` on a field out of reach load the constant first and then the r0 of `@(r0,rN)` (`PEP_OLD_CONST=3`): 27 of 28 in
   Sega's libraries.
 - **Whole passes are missing**: nothing computed in one block is used in another (`MDL_OLD_GCSE=15`), and a loop that runs once stays a loop
   (`MDL_NO=64`).
-- **Loops**: `table[i]` is computed afresh each time, `i << 2` is stepped, `i * 4` isn't (`MDL_OLD_IV=7`). `for(;;)` and `while(1)` have no jump to a
+- **Loops**: `table[i]` is computed afresh each time, `i << 2` is stepped, `i * 4` isn't (`MDL_OLD_IV=39`). `for(;;)` and `while(1)` have no jump to a
   test (`MDL_OLD_ENDLESS=1`).
+- **Loops that count down** (`MDL_OLD_IV` 32, `MDL_IV_TEMP=101`, `MDL_OLD_DOWN=1`): where two arrays share the index `i << 1`, that is stepped too. With
+  `i >= 0` against a constant, and two rounds written out, the test stays at the end and a `bra` leads to it. From 15 routines of the game.
 - **`switch`** (`GEN_OLD_SWITCH=1`): the comparisons stand behind the cases, with a jump to them in front.
 - `x * 10` is `(x << 1) + (x << 3)`, 5.0 has `(x + (x << 2)) << 1` (`GEN_OLD_MUL=1`).
 - **Variables in memory** are read again more often: at the last use, into another register (`GEN_OLD_RELOAD=1`), and as the value of an
@@ -76,7 +81,7 @@ From Sega's library:
   is compared into r0 (`PEP_SKIP=12`; the second makes little difference, so it is less sure).
 - `ASM_SPECREG=1` isn't a difference of the old compiler but the way around a bug in 5.0 Release 26, Hitachi's own program included: it
   can read the result of a multiplication (`sts macl,r0`) before the `mul.l`. The game never does.
-- Of the arcade's rules: `MDL_LOOP_INV=3`, `GEN_MEM_INDEX=1`, `MDL_ARG_CONST=3`, `PEP_AUTOINC=3`, `GEN_R0VAR=1`, `MDL_TEST_REPLACE=1`, `MDL_MASK_AND=1`.
+- Of the arcade's rules: `MDL_LOOP_INV=27`, `GEN_MEM_INDEX=1`, `MDL_ARG_CONST=3`, `PEP_AUTOINC=3`, `GEN_R0VAR=1`, `MDL_TEST_REPLACE=1`, `MDL_MASK_AND=1`.
   Together they give 0.010; the last four little each, so they are less sure.
 
 From Panzer Dragoon itself, tried on the library after that:
@@ -84,11 +89,14 @@ From Panzer Dragoon itself, tried on the library after that:
 - It isn't quite the compiler of Sega's library: `*p++ = x` steps p before it stores, and `while (n--)` tests a copy (32 times in the game, the
   other form never; the library is the other way round). the profile `panzer` has this difference (`PEP_OLD_EXT=68`).
 - Two shifts don't wait for each other, though both set the T bit (`ASM_OLD_SHIFTS=1`).
-- Where the scheduler's 32 entries are full in the middle of a block, they stay in their order, like a block without a branch (`ASM_OLD_WINDOW=33`; the library agrees: likeness 0.8737 to 0.8776). One routine, whose 32nd is a shift, is scheduled all the same, and the last one stays last (`ASM_OLD_FULL=3`).
+- Where the scheduler's 32 entries are full in the middle of a block (`ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=3`), the last instruction that sets T, and all behind it,
+  stay as they are; the rest is scheduled, counting the address 2 too high.
 - A scratch register that holds what was just saved on the stack is not as good as an empty one (`GEN_OLD_RANK=217`). The library agrees.
 - What is read by `*p++` and stored at once goes through r1; a load from the stack doesn't keep its register in use (`PEP_OLD_COPY=3`).
 - Signed `/ 2` is done in place, `/ 4` and up call `_divls` (`GEN_OLD_DIV=1`). A jump table's dispatch stands behind the cases (`GEN_OLD_SWITCH=3`).
-- A table's address is never put into r0 to read `@(r0,index)`: it is added to the index. No case in the whole game (`GEN_OLD_INDEX=3`).
+- A table's address is never put into r0 to read `@(r0,index)`: it is added to the index. No case in the whole game (`GEN_OLD_INDEX=27`).
+- So for what is out of reach of `@(disp,rN)`: the address of an array's element is added up (`mov r4,r3 / add #32,r3 / mov.w @r3,r2`), a plain member is read
+  by `@(r0,rN)` (8 and 16 of the same setting). The code tells the two apart, which helps to find the structures.
 - Blocks are joined again once jumps to jumps are shortened, so the slot of the next jump is filled (`PEP_OLD_MERGE=1`).
 - A value on its way from memory to memory doesn't go through the register its address was in (`GEN_OLD_RANK` 256). In the game about 160 against 7;
   a value that is used for something else does go there.
@@ -96,13 +104,13 @@ From Panzer Dragoon itself, tried on the library after that:
   (`GEN_OLD_PICK` 8, 512 and 1024): `mov.b @r7+,r3 / tst r3,r3`.
 - `add #-1,r2 / mov.b r1,@r2` isn't joined into `mov.b r1,@-r2`: 13 of 13 in the game (`PEP_AUTOINC` 2).
 
-These were found in the game. None makes Sega's library worse; the rules for tables and for joined blocks take it from 329 to 333 routines.
+These were found in the game. None makes Sega's library worse; the rules for tables and for joined blocks take it from 329 to 333 routines,
+and the later ones to 350.
 
 ## Not solved yet
 Still to do, each seen in one or more routines:
 - 100 routines have the same code and other bytes: a constant elsewhere, or a `bsr` over a routine that isn't right yet (18 in `SND_MAIN` alone)
 - the order of the sides of `+` (`GFS_GetFad`, `STL_FlowIn`, `SPR_2DistSpr`)
-- copying a struct: when it calls `_quick_mvn`, and when `_quick_odd_mvn` or `_quick_evn_mvn` (`gfcd_doSetFiltTsk`, `GFCD_ExecServer`)
 - the branch to a `default` (`SCL_SetPriority`, `SCL_SetShadowBit`, `SCL_SetColOffset`), and what fills the slot of a `bra` (`GFS_Seek`)
 - `cmp/eq #-1` comes earlier, with `bf.s` behind it (`GFS_NwFread`, `GFCF_FlowInBuf`, `gfdma_exec`)
 - a constant in a register that also serves a comparison with 0 (`SCL_AllocColRam`)
@@ -116,6 +124,7 @@ Still to do, each seen in one or more routines:
 - Constants are set before other statements (`n = 128;` first); an assignment stands inside the condition (`if ((v = p->m) != 0) {`).
 - Small wrappers are inlined, and stand as routines of their own as well.
 - Coordinates are arrays of longs, not structures; two chars that belong together are a structure.
+- `NULL` is `((void *)0)`: as an argument it doesn't share a register with a plain 0.
 - `x == 0` and `!x` give other code, and so do `while (n--)` and `for (; n--;)`.
 - `do { f(); } while (0);` as the last statement keeps the call from becoming a jump.
 
