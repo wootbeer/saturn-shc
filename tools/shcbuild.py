@@ -1,0 +1,681 @@
+"""Builds the four stages of Hitachi's SHC 5.0 Release 26 that gibletto/shc-5r26-decomp-sf3 has in C, with MinGW.
+
+  python tools/shcbuild.py CLONE OUT [STAGE...]        CLONE: that repository, after its own tools/setup.py
+
+That project builds with Visual C++ and is only read here: the work is done in OUT/work, and OUT/bin gets a whole
+SHC with the four rebuilt stages. Its settings (SF3.md there) come from the environment. See README.md.
+"""
+import re,shutil,subprocess,sys
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+CC='i686-w64-mingw32-gcc'
+FL=['-c','-w','-O0','-std=gnu89','-fcommon','-fno-strict-aliasing','-fwrapv','-fno-builtin','-mno-ms-bitfields','-DSHC_REBUILD_UPDATED=1','-DSHC_REBUILD_DIAG=1','-fno-stack-protector','-mno-sse','-fno-omit-frame-pointer']
+# Settings of our own for an SHC older than 5.0; each is off unless set. (stage, file, text, instead of it)
+OLD=[
+    # GEN_OLD_INDEX: a table's address isn't put into r0 to read by @(r0,index): 1 a symbol's, 2 a number (a load), 4 a number (a store)
+    ('shcgen','fold_address_add','    if (MEM_INDEX_PLAIN(node,left,right,left_class)) {','    if (left_class == 7 && right_class == 1 && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n    if (MEM_INDEX_PLAIN(node,left,right,left_class)) {'),
+    ('shcgen','fold_address_add','    if (MEM_INDEX_PLAIN(node,left,right,right_class)) {','    if (right_class == 7 && left_class == 1 && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n    if (MEM_INDEX_PLAIN(node,left,right,right_class)) {'),
+    ('shcgen','fold_address_add','  STORE_INDEX_TRACE(node,left,right,left_class,right_class,','    if (pgVar9->op == IL_ASTER) {\n      int number = left_class == 3 || right_class == 3 ? (left_class == 3 ? peVar7 : peVar6)->disp : 0;\n      if ((left_class == 1 || right_class == 1) && (left_class == 7 || right_class == 7) && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n      if ((left_class == 7 || right_class == 7) && number != (short)number && (old_setting("GEN_OLD_INDEX") & (pgVar9->parent && pgVar9->parent->op == IL_ASSIGN && pgVar9->parent->child == pgVar9 ? 4 : 2))) return 0;\n    }\n  STORE_INDEX_TRACE(node,left,right,left_class,right_class,'),
+    # GEN_OLD_RANK=1: a scratch register that still holds a known value is as good as an empty one; 2: r1 comes after r2 and r3;
+    # 4: the register chosen last is as good as any; 8: so are those of the last operator
+    ('shcgen','rank_register_choice',"""  if (((contents[reg_id].flags & 0x40) != 0) || (contents[reg_id].value != 0)) {
+    rank = 4;
+  }
+""","""  if ((((contents[reg_id].flags & 0x40) != 0) || (contents[reg_id].value != 0)) && (!(old_setting("GEN_OLD_RANK") & 1) || old_setting("GEN_OLD_RANK") & 128 && contents[reg_id].value < 0 && !(contents[reg_id].flags & 0x40))) {
+    rank = 4;
+  }
+  if ((reg == 1) && (old_setting("GEN_OLD_RANK") & 2)) {
+    return 5;
+  }
+"""),
+    # ASM_OLD_ISSUE, the scheduler's choice of the next instruction: 1: it does not wait for a loaded register; 2: at an
+    # address divisible by 4 anything may come, not only an access to memory; 4: the comparison before a conditional
+    # branch stays last; 8: after each instruction the search starts again from the first one;
+    # 16: a load from the literal pool is an access to memory like any other, and stays behind a store;
+    # 32: a block that runs into a label keeps its order; 64: so does one that ends in jmp; 128: and one with stc or ldc; 256: and one that ends in bra;
+    # 512: all do
+    ('shcgen','rank_register_choice',"if (g_last_chosen_reg == reg_id) {","if (g_last_chosen_reg == reg_id && !(old_setting(\"GEN_OLD_RANK\") & 4)) {"),
+    ('shcgen','rank_register_choice',"((bit & (int)g_avoid_reg_mask) != 0)) {","((bit & (int)g_avoid_reg_mask) != 0) && !(old_setting(\"GEN_OLD_RANK\") & 8)) {"),
+    ('shcasm','can_schedule_pipeline_entry_now',"""  uint uVar1;
+  
+""","""  uint uVar1;
+  int old = old_setting("ASM_OLD_ISSUE");
+  short g_offset = g_pipeline_code_offset ^ (old & 1024 ? 2 : 0);
+  
+#define g_pipeline_code_offset g_offset
+  if (old & 1) {
+    g_pipeline_load_result_regs[0] = g_pipeline_load_result_regs[1] = 0;
+  }
+"""),
+    ('shcasm','can_schedule_pipeline_entry_now',"uses_memory == 0)))))) {","uses_memory == 0 && !(old & 2))))))) {"),
+    ('shcasm','compute_pipeline_operand_masks',"if ((((cur_entry->rec).ea1)->type & 0x1f) == 10) {",'if ((((cur_entry->rec).ea1)->type & 0x1f) == 10 && !(old_setting("ASM_OLD_ISSUE") & 16)) {'),
+    ('shcasm','build_pipeline_dependency_graph',"""    }
+  }
+  return;
+#undef to_ix""","""    }
+  }
+  {
+    int old = old_setting("ASM_OLD_ISSUE"), last = (short)g_pipeline_window_last_index, k, keep = 0;
+    psd_op op = g_pipeline_window[last].rec.op;
+    if (op == OP_JMP) keep = old & 64;
+    else if (last < (old_setting("ASM_OLD_WINDOW") ? old_setting("ASM_OLD_WINDOW") : 32) - 1 && op != OP_BRA && op != OP_BT && op != OP_BF && op != OP_BSR && op != OP_BT_S && op != OP_BF_S && op != OP_BSRF &&
+             op != OP_BRAF && op != OP_JSR && op != OP_RTS && op != OP_RTE && op != OP_TRAPA && op != OP_B_ASM && op != OP_C_JMP) keep = old & 32;
+    if (old & 128) for (k = 0; k <= last; k++) if (g_pipeline_window[k].rec.op == OP_STC || g_pipeline_window[k].rec.op == OP_LDC) keep = 1;
+    if (op == OP_BRA && old & 256 || old & 512) keep = 1;
+    if (keep) for (k = 0; k < last; k++) add_pipeline_dependency_edge(k, k + 1);
+  }
+  return;
+#undef to_ix"""),
+    ('shcasm','mark_pipeline_tail_barrier',"""    g_pipeline_window[last_index].flags = g_pipeline_window[last_index].flags | 0x4000;
+""","""    g_pipeline_window[last_index].flags = g_pipeline_window[last_index].flags | 0x4000;
+    if ((old_setting("ASM_OLD_ISSUE") & 4) && (last_op == OP_BT || last_op == OP_BF || last_op == OP_BT_S || last_op == OP_BF_S)) {
+      psd_op cmp = g_pipeline_window[last_index - 1].rec.op;
+      if (cmp == OP_TST || (OP_CMP_EQ <= cmp && cmp <= OP_CMP_STR)) {
+        g_pipeline_window[last_index - 1].setreg[0] = 0xffffffff;
+        g_pipeline_window[last_index - 1].setreg[1] = 0xffffffff;
+        g_pipeline_window[last_index - 1].flags = g_pipeline_window[last_index - 1].flags | 0x4000;
+      }
+    }
+"""),
+    ('shcasm','schedule_pipeline_window',"""          commit_scheduled_pipeline_entry(i);
+        }
+""","""          commit_scheduled_pipeline_entry(i);
+          if (old_setting("ASM_OLD_ISSUE") & 8) position = -1;
+        }
+"""),
+    # GEN_OLD_LEFT, operators with both sides in memory: the left side is loaded first and gets the first register.
+    # 1: == != < <= > >=; 2: + (not -); 4: *; 8: & | ^; 16: << by a variable; 32: both copies are noted as known, not only the first; 64: -
+    ('shcgen','generate_operator_by_template','// entry: 00422180',"""static void left_first(unsigned a, int both) {
+  tmpl_header *t = (tmpl_header *)SD(a); tmpl_entry *e = t->entries; unsigned short k; int i;
+  k = e[0].opnd[0]; e[0].opnd[0] = e[1].opnd[0]; e[1].opnd[0] = k;
+  for (e += 2; e->op != 0xff00; e++)
+    for (i = 0; i < 2; i++) e->opnd[i] = e->opnd[i] == 0x5e ? 0x5f : e->opnd[i] == 0x5f ? 0x5e : e->opnd[i];
+  t->reg_spec[0] = t->reg_spec[0] & ~0x80 | 0x40; t->reg_spec2[0] = t->reg_spec2[0] & ~0x80 | 0x40;
+  if (t->result == 4) { t->result = 3; t->opnd_spec_left = 0; t->opnd_spec_right = 4; }
+  else { t->opnd_spec_left = 3; t->opnd_spec_right = both ? 4 : 0; }
+}
+static void old_templates(void) {
+  static int done; int v = old_setting("GEN_OLD_LEFT"), b = v & 32;
+  if (done++) return;
+  if (v & 1) { left_first(0x457bb0, b); left_first(0x4580f0, b); }
+  if (v & 2) left_first(0x44d220, b);
+  if (v & 4) left_first(0x44dde8, b);
+  if (v & 8) left_first(0x450058, b);
+  if (v & 16) left_first(0x44f5a8, b);
+  if (v & 64) left_first(0x44d8a0, b);
+}
+// entry: 00422180"""),
+    ('shcgen','generate_operator_by_template',"  left_target_reg = -1;\n  right_target_reg = -1;","  old_templates();\n  left_target_reg = -1;\n  right_target_reg = -1;"),
+    # GEN_OLD_PICK, choices of a register: 1: a value to be tested goes to r0, even if r0 was chosen last; 2: the address of a
+    # routine to call goes to r3, even if r3 was chosen last
+    ('shcgen','assign_condition_value_registers',"      uVar4 = reg_bits;\n      excluded_mask = result_reg_exclusion_mask(node);\n      regtrace","      uVar4 = reg_bits | old_setting(\"GEN_OLD_PICK\") & 1;\n      excluded_mask = result_reg_exclusion_mask(node);\n      regtrace"),
+    ('shcgen','choose_call_registers',"    reg = choose_general_register(1,0,'\\0');\n    arg_list->desc->regs_2c[0] = (char)reg;","    { char last = g_last_chosen_reg;\n    if (old_setting(\"GEN_OLD_PICK\") & 2) g_last_chosen_reg = -1;\n    reg = choose_general_register(1,0,'\\0');\n    if (old_setting(\"GEN_OLD_PICK\") & 32) g_last_chosen_reg = last; }\n    arg_list->desc->regs_2c[0] = (char)reg;"),
+    # 4: a variable is loaded through the register it is loaded to; 128: r4 to r14 too
+    ('shcgen','choose_move_entry_register',"      uVar2 = ea_register_mask(dst);\n      reg = choose_general_register(avoid_mask | (ushort)uVar2,reg,(char)reg);","      uVar2 = ea_register_mask(dst);\n      if (old_setting(\"GEN_OLD_PICK\") & 4 && (dst->type & 0x1f) == 1 && dst->base >= 0 && dst->base < 15 && (old_setting(\"GEN_OLD_PICK\") & 128 || !(excluded & 1 << dst->base))) reg = dst->base;\n      else { char last = g_last_chosen_reg;\n        if (old_setting(\"GEN_OLD_LAST\") & 4) g_last_chosen_reg = -1;\n        reg = choose_general_register(avoid_mask | (ushort)uVar2,reg,(char)reg);\n        if (old_setting(\"GEN_OLD_LAST\") & 8) g_last_chosen_reg = last; }"),
+    # PEP_OLD_JUMP, what is not done to jumps: 1: sent on where their target only jumps; 2: that for bt and bf only; 4: bt over a bra
+    # turned into one bf; 8: a jump to what follows dropped; 16: a block moved to behind the jump to it
+    ('shcpep','rewrite_branch_target_chains','  prev_block = (code_node *)0x0;\n  if (((byte)g_stage','  if (old_setting("PEP_OLD_JUMP") & 1 || old_setting("PEP_OLD_JUMP") & 2 && rec && (rec->op == OP_JUMPT || rec->op == OP_JUMPF)) return 0;\n  prev_block = (code_node *)0x0;\n  if (((byte)g_stage'),
+    ('shcpep','invert_cond_branch_over_jump','  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_d_condbr_start','  if (old_setting("PEP_OLD_JUMP") & 4) return 0;\n  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_d_condbr_start'),
+    ('shcpep','delete_branch_to_next_label','  release_mode = 2;\n  rec = ','  if (old_setting("PEP_OLD_JUMP") & 8) return 0;\n  release_mode = 2;\n  rec = '),
+    ('shcpep','move_target_block_after_jump',"  if ((op == OP_JUMP) || (op == OP_RETURN)) {\n    ok = rec","  if (old_setting(\"PEP_OLD_JUMP\") & 16) return 0;\n  if ((op == OP_JUMP) || (op == OP_RETURN)) {\n    ok = rec"),
+    # SHC_ALIGN_FILE: 32 + n: the routine starts at an address that is n modulo 4
+    ('shcasm','run_layout_passes',"b <= 0 || b > 30 ||","b <= 0 || b > 34 ||"),
+    ('shcasm','run_layout_passes',"int __cdecl run_layout_passes","int gap_before(symbol *y,int shrink) { int n=ALIGN_PAD(y); return n < 32 ? 0 : (n - (y->value - shrink)) & 3; }\nint __cdecl run_layout_passes"),
+    ('shcasm','run_layout_passes',"g_layout_shrink_pass0 - ALIGN_PAD(g_layout_symbol_pass0)","g_layout_shrink_pass0 - (ALIGN_PAD(g_layout_symbol_pass0) & 31 & -(ALIGN_PAD(g_layout_symbol_pass0) < 32))"),
+    ('shcasm','resolve_next_pending_layout_record',"int __cdecl resolve_next","int gap_before(symbol *y,int shrink);\nint __cdecl resolve_next"),
+    ('shcasm','resolve_next_pending_layout_record',"             (g_layout_symbol_pass1 <= g_layout_symbol_pass0))) {\n","             (g_layout_symbol_pass1 <= g_layout_symbol_pass0))) {\n        g_layout_shrink_pass1 = g_layout_shrink_pass1 - gap_before(g_layout_symbol_pass1,g_layout_shrink_pass1);\n"),
+    ('shcasm','resolve_next_pending_layout_record',"      else {\n        g_layout_symbol_pass1->value =","      else {\n        g_layout_shrink_pass1 = g_layout_shrink_pass1 - gap_before(g_layout_symbol_pass1,g_layout_shrink_pass1);\n        g_layout_symbol_pass1->value ="),
+    ('shcpep','delete_branch_to_next_label',"      if (*(short *)&label_rec->ea1 == dest_labno) {","      if (*(short *)&label_rec->ea1 == dest_labno && !(op == OP_JUMP && old_setting(\"PEP_OLD_JUMP\") & 32) && !(op == OP_RETURN && old_setting(\"PEP_OLD_JUMP\") & 64)) {"),
+    # MDL_OLD_ENTRY: a constant kept in a register is loaded at the routine's entry, unless one block outside loops has all its uses
+    # 2: also where they are in a loop. 4: or unless each use is reached from their common block with no other way into it. 16 and more: a try
+    ('shcmdl','choose_const_dominator',"  dom = (bblock *)use[1];\n","  if (old_setting(\"MDL_OLD_ENTRY\") & 1) return;\n  dom = (bblock *)use[1];\n"),
+    ('shcmdl','choose_const_dominator',"    if (lp != (loop *)0x0) {\n","    if (lp != (loop *)0x0) {\n      if (old_setting(\"MDL_OLD_ENTRY\") & 2) return;\n"),
+    ('shcmdl','choose_const_dominator',"    *(undefined2 *)((int)reg->chain + 2) = 1;\n","    if (old_setting(\"MDL_OLD_ENTRY\") & 4) {\n      for (use = *(int **)((int)reg->chain + 8); use != (int *)0x0; use = (int *)*use) {\n        bblock *b = (bblock *)use[1];\n        for (; b != dom; b = b->prelst->block) if (b->prelst == 0 || b->prelst->next != 0) return;\n      }\n    }\n    if (old_setting(\"MDL_OLD_ENTRY\") >> 4 && dom->number > old_setting(\"MDL_OLD_ENTRY\") >> 4) return;\n    *(undefined2 *)((int)reg->chain + 2) = 1;\n"),
+    # PEP_OLD_EXT, what isn't done: 1: a second extension dropped; 2: an extension before a narrow store dropped; 4: post-increments put off
+    ('shcpep','delete_redundant_extensions','\n  \n  blocked = false;\n','\n  \n  if (old_setting("PEP_OLD_EXT") & 1) return 0;\n  blocked = false;\n'),
+    ('shcpep','delete_extensions_before_narrow_stores','\n  \n  call_mode = 0;\n','\n  \n  if (old_setting("PEP_OLD_EXT") & 2) return 0;\n  call_mode = 0;\n'),
+    ('shcpep','defer_post_increments','\n  \n  do {\n','\n  \n  if (old_setting("PEP_OLD_EXT") & 4) return 0;\n  do {\n'),
+    # MDL_OLD_CAST, what isn't done: 1: operations made narrower; 2: the same for x op= y; 4: bit tests on chars; 8: conversions simplified
+    ('shcmdl','narrow_expression_size',"  op = node->op;\n  if (((((((char)op < ' ') || ((op & IL_NON_F0) == IL_CALL)) || ('g' < (char)op)) ||\n",'  if (old_setting("MDL_OLD_CAST") & 1) return node;\n  op = node->op;\n  if (((((((char)op < \' \') || ((op & IL_NON_F0) == IL_CALL)) || (\'g\' < (char)op)) ||\n'),
+    ('shcmdl','narrow_compound_assignment','  node_type = node->type;\n','  if (old_setting("MDL_OLD_CAST") & 2) return node;\n  node_type = node->type;\n'),
+    ('shcmdl','narrow_bit_test_to_char','  parent = left->parent;\n','  if (old_setting("MDL_OLD_CAST") & 4) return left->parent;\n  parent = left->parent;\n'),
+    ('shcmdl','simplify_cast','  parent = node->parent;\n','  if (old_setting("MDL_OLD_CAST") & 8) return node;\n  parent = node->parent;\n'),
+    # 16: x op= y with a converted y; 32: comparisons; 64: the other operations; 128 a conversion to the type it has; 256 int and long; 512 one conversion after another
+    ('shcmdl','narrow_expression_size',"    kind = classify_size_conversion(node->type,operand->type,operand->child->type);\n","    if (old_setting(\"MDL_OLD_CAST\") & 16) return node;\n    kind = classify_size_conversion(node->type,operand->type,operand->child->type);\n"),
+    ('shcmdl','narrow_expression_size',"  else if ((op & IL_NON_F8) == IL_EQ) {\n","  else if ((op & IL_NON_F8) == IL_EQ) {\n    if (old_setting(\"MDL_OLD_CAST\") & 32) return node;\n"),
+    ('shcmdl','narrow_expression_size',"    kind = classify_size_conversion(bVar4,op_type,wide_type);\n","    if (old_setting(\"MDL_OLD_CAST\") & 64) return node;\n    kind = classify_size_conversion(bVar4,op_type,wide_type);\n"),
+    ('shcmdl','simplify_cast',"  if (new_type == inner_type) {\n","  if (new_type == inner_type && !(old_setting(\"MDL_OLD_CAST\") & 128)) {\n"),
+    ('shcmdl','simplify_cast',"    if (iVar1 == inner_unsigned) {\n","    if (iVar1 == inner_unsigned && !(old_setting(\"MDL_OLD_CAST\") & 256)) {\n"),
+    ('shcmdl','simplify_cast',"  if ((iVar1 == 0) && (parent->op == IL_CAST)) {\n","  if ((iVar1 == 0) && (parent->op == IL_CAST) && !(old_setting(\"MDL_OLD_CAST\") & 512)) {\n"),
+    # MDL_OLD_MASK: the front end makes the constant of `x &= ~0x26` x's type, H'FFD9; back to the int it was, so that mov #-39 does.
+    # 1: x of 16 bits; 2: of 8 bits. (A constant that fits as it is written, 0xffd9, comes here as an int.)
+    ('shcmdl','opt_exp',"  flag = node->flag;\n","""  if ((node->op & IL_NON_F0) == IL_A_ADD && node->op != IL_ASSIGN && node->child && node->child->next && node->child->next->op == IL_CONST) {
+    il_node *c = node->child->next;
+    if (c->type == 0xc && (old_setting("MDL_OLD_MASK") & 1) && (c->val & 0x8000)) { c->type = 0x10; c->val |= 0xffff0000; }
+    if (c->type == 4 && (old_setting("MDL_OLD_MASK") & 2) && (c->val & 0x80)) { c->type = 0x10; c->val |= 0xffffff00; }
+  }
+  flag = node->flag;
+"""),
+    # GEN_OLD_R0: a byte or word at @(d,rN) is loaded to r0 only. Where 5.0 then keeps it there, the older one copies it: 1: the right side
+    # of an assignment; 2, 4: right and left side of an operator; 8: a tested value; 16: a conversion
+    ('shcgen','generate_assign_node','          }\n        }\n        node->desc->pref_regs = 1;\n','          }\n        }\n        if (!(old_setting("GEN_OLD_R0") & 1)) node->desc->pref_regs = 1;\n'),
+    ('shcgen','generate_operator_by_template','    iVar5 = operand_access_needs_r0(opnd_ea,right->type);\n','    iVar5 = old_setting("GEN_OLD_R0") & 2 ? 0 : operand_access_needs_r0(opnd_ea,right->type);\n'),
+    ('shcgen','generate_operator_by_template','  bVar8 = iVar5 != 0;\n','  bVar8 = iVar5 != 0 && !(old_setting("GEN_OLD_R0") & 4);\n'),
+    ('shcgen','assign_condition_value_registers','      result = operand_access_needs_r0(value_ea,node->type);\n','      result = old_setting("GEN_OLD_R0") & 8 ? 0 : operand_access_needs_r0(value_ea,node->type);\n'),
+    ('shcgen','prepare_cast_node','(iVar2 = operand_access_needs_r0(operand,child_node->type), iVar2 != 0)','(iVar2 = old_setting("GEN_OLD_R0") & 16 ? 0 : operand_access_needs_r0(operand,child_node->type), iVar2 != 0)'),
+    # MDL_OLD_IMM, `(x & 4) == 4`: 4 is used twice, so it goes to a register. 5.0 takes the 4 of any == for an immediate that costs nothing.
+    # 1: with the same constant; 2: with any
+    ('shcmdl','is_immediate_operand','  case IL_EQ:\n  case IL_NE:\n    if ((-0x81 < (int)value) && ((int)value < 0x80)) {\n','  case IL_EQ:\n  case IL_NE:\n    if ((op->op & IL_NON_F8) == IL_EQ && operand_no == 2) {\n      int old = old_setting("MDL_OLD_IMM"); il_node *l = op->child;\n      while (l->op == IL_CAST) l = l->child;\n      if (l->op == IL_B_AND && (old & 2 || old & 1 && (l->child->next->op == IL_CONST ? l->child->next : l->child->next->op == IL_ID ? find_constant_value(l->child->next) : 0) != 0 && (l->child->next->op == IL_CONST ? l->child->next : find_constant_value(l->child->next))->val == (int)value)) return 0;\n    }\n    if ((-0x81 < (int)value) && ((int)value < 0x80)) {\n'),
+    # PEP_OLD_SLOT, what isn't put behind a bt or bf from where the two ways meet: 1: anything; 2: with an else
+    ('shcpep','fill_cond_branch_slot_from_target','  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_delaymov_start','  { int old = old_setting("PEP_OLD_SLOT"); if (old == 1) return 0; }\n  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_delaymov_start'),
+    ('shcpep','fill_cond_branch_slot_from_target','  if ((((fall_block != (code_node *)0x0) && (fall_block->labno == 0)) &&','  if (old_setting("PEP_OLD_SLOT") == 2 && fall_block != (code_node *)0x0 && fall_block->target_labno != 0) return 0;\n  if ((((fall_block != (code_node *)0x0) && (fall_block->labno == 0)) &&'),
+    # PEP_OLD_CONST: in x &= c and x |= c the constant is loaded before the r0 of the variable's @(r0,rN): 1: &=; 2: |=
+    ('shcpep','fill_branch_delay_slots','// entry: 00415860\n','static int old_imm(psd *r) {     /* the register a record loads a constant into, or -1 */\n  if (r == (psd *)0x0 || r->op != OP_MOV && r->op != OP_MOVI || r->ea1 == (ea *)0x0 || r->ea2 == (ea *)0x0 || (r->ea1->type & 0x1f) != 7 || (r->ea2->type & 0x1f) != 1) return -1;\n  return r->ea2->base;\n}\nstatic void old_const_first(code_node *n) {\n  int bits = old_setting("PEP_OLD_CONST"); psd *a, *b, *c, *d, t; ea *e;\n  if (bits == 0) return;\n  for (; n != (code_node *)0x0; n = n->next_block) {\n    for (a = n->psd; a != (psd *)0x0; a = find_next_psd_record(n,a)) {\n      if (old_imm(a) != 0 || (b = find_next_psd_record(n,a)) == (psd *)0x0 || old_imm(b) < 1 || (c = find_next_psd_record(n,b)) == (psd *)0x0) continue;\n      if (c->op != OP_MOV || c->ea1 == (ea *)0x0 || c->ea2 == (ea *)0x0 || (c->ea1->type & 0x1f) != 9 || (c->ea2->type & 0x1f) != 1) continue;\n      if ((d = find_next_psd_record(n,c)) == (psd *)0x0 || d->op != OP_AND && d->op != OP_OR || d->ea1 == (ea *)0x0 || d->ea2 == (ea *)0x0) continue;\n      if (!(d->op == OP_AND && bits & 1 || d->op == OP_OR && bits & 2) || (e = d->ea1, (e->type & 0x1f) != 1) || e->base != old_imm(b) || (d->ea2->type & 0x1f) != 1 || d->ea2->base != c->ea2->base) continue;\n      t = *a; *a = *b; *b = t;\n    }\n  }\n}\n// entry: 00415860\n'),
+    ('shcpep','fill_branch_delay_slots',"  filled = '\\0';\n  do {\n","  filled = '\\0';\n  old_const_first(list);\n  do {\n"),
+    # MDL_DEBUG: Hitachi's own flags for printing its trees, for a look inside
+    ('shcmdl','initialize_optimizer','  g_debug_flags = *(uint *)(g_options->unknown_125 + 7);\n','  g_debug_flags = *(uint *)(g_options->unknown_125 + 7);\n  if (old_setting("MDL_DEBUG")) g_debug_flags = old_setting("MDL_DEBUG");\n'),
+    # GEN_OLD_EXT, what is extended all the same: 1: chars and shorts compared with each other; 2: those only tested; 4: an int cast
+    # to a char or short; 8: such a cast of what is in memory
+    ('shcgen','generate_operator_by_template',"  if (((('_' < (char)node->op) && ((char)node->op < 'h')) && (left_opnd->op == IL_CAST)) &&\n",'  if (!(old_setting("GEN_OLD_EXT") & 1) && (((\'_\' < (char)node->op) && ((char)node->op < \'h\')) && (left_opnd->op == IL_CAST)) &&\n'),
+    ('shcgen','prepare_cast_node',"      if (node->desc->usage != '\\x01') {\n        return;\n",'      if (node->desc->usage != \'\\x01\' || (old_setting("GEN_OLD_EXT") & 2)) {\n        return;\n'),
+    ('shcgen','prepare_cast_node',"  if (((usage != '\\0') && ((node->type & 0xe0) != 0x20)) &&\n",'  if (((usage != \'\\0\') && ((node->type & 0xe0) != 0x20)) && !(old_setting("GEN_OLD_EXT") & 4) &&\n'),
+    ('shcgen','prepare_cast_node','      flags_p = &node->desc->flags7;\n      *flags_p = *flags_p | 2;\n    }\n','      flags_p = &node->desc->flags7;\n      if (!(old_setting("GEN_OLD_EXT") & 8)) *flags_p = *flags_p | 2;\n    }\n'),
+    # 8: before the value of *p++ gets a register, one is taken that a copy of p was in; 16: for *--p too
+    ('shcgen','prepare_dereference_node',"    else {\n      fill_ea(&node->desc->value,'\\x04',cVar6,-1,'\\0',0,(label_ref *)0x0);\n    }\n",'    else {\n      fill_ea(&node->desc->value,\'\\x04\',cVar6,-1,\'\\0\',0,(label_ref *)0x0);\n    }\n    if (old_setting("GEN_OLD_PICK") & 8 && child->op == IL_POI || old_setting("GEN_OLD_PICK") & 16 && child->op == IL_PRD) {\n      choose_general_register(node->desc->busy_regs | child->desc->busy_regs | 1 << cVar6,0,\'\\0\');\n    }\n'),
+    # 32: a value isn't made in r0 because it will be stored to @(d,rN); 64: nor kept out of it because it was loaded from there
+    ('shcgen','generate_assign_node','  if (needs_r0 != 0) {\n    right->desc->pref_regs = 1;\n','  if (needs_r0 != 0 && !(old_setting("GEN_OLD_R0") & 32)) {\n    right->desc->pref_regs = 1;\n'),
+    ('shcgen','generate_operator_by_template','        iVar5 = operand_access_needs_r0(opnd_ea,left_opnd->type);\n        if (iVar5 != 0) {\n','        iVar5 = operand_access_needs_r0(opnd_ea,left_opnd->type);\n        if (iVar5 != 0 && !(old_setting("GEN_OLD_R0") & 64)) {\n'),
+    # GEN_OLD_BITS: a bit field is written by calling the library (_bfslu): 1: one in 32 bits; 2: any
+    ('shcgen','select_bit_field_assign_template','LAB_00430d66:\n  if (!found) {\n','LAB_00430d66:\n  if (old_setting("GEN_OLD_BITS") & 2 || old_setting("GEN_OLD_BITS") & 1 && ((node->type & 0xf8) == 0x10 || (node->type & 0xf8) == 0x18)) found = false;\n  if (!found) {\n'),
+    # PEP_OLD_EXT, done once more when all of a block is there (5.0 does it before the block's last 15 records are joined to it):
+    # 8: extensions before chars and shorts are stored; 16: extensions of what is extended already
+    ('shcpep','load_next_code_node_list','  labno = head->labno;\n','  if (old_setting("PEP_OLD_EXT") & 16) delete_redundant_extensions(head);\n  if (old_setting("PEP_OLD_EXT") & 8) delete_extensions_before_narrow_stores(head);\n  labno = head->labno;\n'),
+    # 32: a constant loaded into the register ends the use of what was in it, whatever its size (to 5.0 one of another size is a use); 64: r0
+    # only; 128: extensions within a register other than r0 stay; 256: and those from one register to another
+    ('shcpep','delete_extensions_before_narrow_stores','  if (overwrite != (psd *)0x0) {\n    if (!blocked) goto LAB_00404405;\n','  if (overwrite != (psd *)0x0) {\n    if (overwrite->op == OP_MOVI && (old_setting("PEP_OLD_EXT") & 32 || old_setting("PEP_OLD_EXT") & 64 && used_reg == 0)) blocked = false;\n    if (!blocked) goto LAB_00404405;\n'),
+    ('shcpep','delete_extensions_before_narrow_stores','      rec = find_next_psd_record(node,ext);\n','      rec = find_next_psd_record(node,ext);\n      if (used_reg != 0 && old_setting("PEP_OLD_EXT") & (used_reg == clobbered_reg ? 128 : 256)) rec = (psd *)0x0;\n'),
+    # 4: a constant put into a bit field is a use like any other: |: 8, &: 16: so are those of chars and shorts
+    ('shcmdl','is_immediate_operand','    if (op->child->op == IL_B_QUALIFY) {\n','    if (op->child->op == IL_B_QUALIFY && !(old_setting("MDL_OLD_IMM") & 4)) {\n'),
+    ('shcmdl','is_immediate_operand','  case IL_A_OR:\n    kind = op->type & 0xf8;\n','  case IL_A_OR:\n    if (old_setting("MDL_OLD_IMM") & 8) break;\n    kind = op->type & 0xf8;\n'),
+    ('shcmdl','is_immediate_operand','  case IL_A_AND:\n    kind = op->type & 0xf8;\n','  case IL_A_AND:\n    if (old_setting("MDL_OLD_IMM") & 16) break;\n    kind = op->type & 0xf8;\n'),
+    ('shcmdl','weigh_common_expression_candidates','->parent->child->op != IL_B_QUALIFY)','->parent->child->op != IL_B_QUALIFY || old_setting("MDL_OLD_IMM") & 4)'),
+    ('shcmdl','materialize_constant_lreg','->parent->child->op != IL_B_QUALIFY)','->parent->child->op != IL_B_QUALIFY || old_setting("MDL_OLD_IMM") & 4)'),
+    ('shcmdl','write_lreg_numbers','->parent->child->op != IL_B_QUALIFY)','->parent->child->op != IL_B_QUALIFY || old_setting("MDL_OLD_IMM") & 4)'),
+    # PEP_OLD_COPY: what *p++ gives and is stored by the next instruction, and not used after that, goes through r1
+    ('shcpep','form_predecrement_postincrement_addressing','// entry: 004120d0\n','''static void old_copy(code_node *node, psd *load, psd *add) {
+  psd *store = find_next_psd_record(node, load), *r; uint x, seen = 0;
+  if (store == add && store) store = find_next_psd_record(node, store);
+  x = load->ea2->base;
+  if (!store || x > 3 || x == 1 || store->op != OP_MOV || (store->ea1->type & 0x1f) != 1 || store->ea1->base != x) return;
+  if ((store->ea2->type & 0x1f) != 2 && ((store->ea2->type & 0x1f) != 8 || store->ea2->disp != 0) || store->ea2->base == x || store->ea2->base == 1) return;
+  for (r = find_next_psd_record(node, store); r && seen != 3; r = find_next_psd_record(node, r)) {
+    int k;
+    if (r == add) continue;
+    if (r->op == OP_CALL || r->op == OP_JSR || r->op == OP_BSR || r->op == OP_BSRF) break;
+    compute_record_register_masks(r);
+    for (k = 0; k < 2; k++) {
+      uint m = g_reg_mask_table[k ? 1 : x];
+      if (seen & 1 << k) continue;
+      if ((r->op == OP_MOV || r->op == OP_MOVI) && (r->ea2->type & 0x1f) == 1 && r->ea2->base == (k ? 1 : x) && r->ea1->base != (k ? 1 : x)) { seen |= 1 << k; continue; }
+      if (g_rec_use_mask_lo & m) return;
+      if (g_rec_def_mask_lo & m) seen |= 1 << k;
+    }
+  }
+  load->ea2->base = 1; store->ea1->base = 1;
+}
+// entry: 004120d0
+'''),
+    ('shcpep','form_predecrement_postincrement_addressing','  cur_rec = node->psd;\n','  if (old_setting("PEP_OLD_COPY") & 1) for (cur_rec = node->psd; cur_rec; cur_rec = find_next_psd_record(node, cur_rec))\n    if (cur_rec->op == OP_MOV && (cur_rec->ea1->type & 0x1f) == 4 && (cur_rec->ea2->type & 0x1f) == 1 && cur_rec->ea1->base != 15) old_copy(node, cur_rec, (psd *)0x0);\n  cur_rec = node->psd;\n'),
+    # 2: a load from the stack isn't a use of the register it loads, so `mov #1,r3; mov r3,r0` before one is `mov #1,r0`
+    ('shcpep','retarget_result_to_copy_destination','(dst_reg = register_referenced_between(node,start,to,dst_reg), dst_reg == \'\\0\')','(dst_reg = register_referenced_between(node,start,old_setting("PEP_OLD_COPY") & 2 && to->op == OP_MOV_LOC && find_previous_old(node,to) && find_previous_old(node,to) != start ? find_previous_old(node,to) : to,dst_reg), dst_reg == \'\\0\')'),
+    ('shcpep','retarget_result_to_copy_destination','int __cdecl retarget_result_to_copy_destination(code_node *node)','static psd *find_previous_old(code_node *node, psd *rec) {\n  psd *p = node->psd, *n;\n  while (p && (n = find_next_psd_record(node, p)) != rec) p = n;\n  return p;\n}\nint __cdecl retarget_result_to_copy_destination(code_node *node)'),
+    # PEP_OLD_MERGE: blocks are joined again after the jumps to jumps are shortened, so the slot of the second one's jump is filled
+    ('shcpep','optimize_current_node_list','    PEPPOST(5, optimize_flow_graph());\n','    PEPPOST(5, optimize_flow_graph());\n    if (old_setting("PEP_OLD_MERGE") & 2) delete_dead_labels_from_node_list();\n    if (old_setting("PEP_OLD_MERGE") & 1) merge_fallthrough_blocks_and_drop_unused_labels();\n'),
+    # PEP_OLD_LEAVE: freeing the stack frame uses r15 only, not all memory, so a store may go behind the rts after it
+    ('shcpep','add_epilogue_register_masks','      g_branch_defs_hi = g_branch_defs_hi | g_reg_mask_table[0x7f];\n      g_branch_uses_hi = g_branch_uses_hi | g_reg_mask_table[0x7f];\n','      if (old_setting("PEP_OLD_LEAVE") == 0) {\n      g_branch_defs_hi = g_branch_defs_hi | g_reg_mask_table[0x7f];\n      g_branch_uses_hi = g_branch_uses_hi | g_reg_mask_table[0x7f]; }\n'),
+    # GEN_OLD_JUMPREG: the register kept for a jump that may turn out too far for bra doesn't count as the one chosen last. 1: the jump over
+    # an else; 2: into a for; 4: back in one without a test; 8: into a while; 16: continue, goto and break;
+    # 256 times these: it counts, but is chosen as if none had been before; 16384: so it does in front of a switch; 32768: and behind one
+    ('shcgen','choose_general_register','// entry: 0041fa30\n','extern short __cdecl choose_general_register(ushort excluded,ushort preferred,char ascending);\nint jump_register(int bit) {\n  char last = g_last_chosen_reg; int reg;\n  if (old_setting("GEN_OLD_JUMPREG") & bit << 8) g_last_chosen_reg = -1;\n  reg = choose_general_register(0,0,0);\n  if (old_setting("GEN_OLD_JUMPREG") & bit) g_last_chosen_reg = last;\n  return reg;\n}\n'),
+    ('shcgen','generate_if_statement',"reg = choose_general_register(0,0,'\\0');",'reg = jump_register(1);'),
+    ('shcgen','generate_for_statement',"  sVar1 = make_new_label_number();\n  sVar2 = choose_general_register(0,0,'\\0');",'  sVar1 = make_new_label_number();\n  sVar2 = jump_register(2);'),
+    ('shcgen','generate_for_statement',"    sVar1 = choose_general_register(0,0,'\\0');",'    sVar1 = jump_register(4);'),
+    ('shcgen','generate_while_statement',"sVar1 = choose_general_register(0,0,'\\0');",'sVar1 = jump_register(8);'),
+    ('shcgen','gen_continue_statement',"reg = choose_general_register(0,0,'\\0');",'reg = jump_register(16);'),
+    ('shcgen','gen_goto_statement',"sVar1 = choose_general_register(0,0,'\\0');",'sVar1 = jump_register(16);'),
+    ('shcgen','gen_break_statement',"reg = choose_general_register(0,0,'\\0');",'reg = jump_register(16);'),
+    # 32: nor does that count as the register chosen last; 64: nor does the one kept for a bt or bf that may turn out too far
+    ('shcgen','prepare_comparison_node','    if (OR_LEFT_KEEP(node)) {\n','    if (OR_LEFT_KEEP(node) || old_setting("GEN_OLD_PICK") & 64) {\n'),
+    # GEN_OLD_LAST, the register for the address of a global: 1: for a store it is chosen as if none had been chosen before; 2: it doesn't
+    # count as the one chosen last; 4, 8: the same for a load
+    ('shcgen','choose_move_entry_register','      reg = choose_general_register(avoid_mask,reg,cVar1);\n','      { char last = g_last_chosen_reg;\n      if (old_setting("GEN_OLD_LAST") & 1) g_last_chosen_reg = -1;\n      reg = choose_general_register(avoid_mask,reg,cVar1);\n      if (old_setting("GEN_OLD_LAST") & 2) g_last_chosen_reg = last; }\n'),
+    # MDL_OLD_GCSE, a value computed before in another block is computed again: 1: the value of a global; 2, 4, 8: what the operators of
+    # the classes 4, 8, 16 give
+    ('shcmdl','cse_global_tree',"    has_temp = tree_has_temp_id(node);\n",
+     """    { int old = old_setting("MDL_OLD_GCSE");
+      if (node->op == IL_ID ? old & 1 : op_class == 4 ? old & 2 : op_class == 8 ? old & 4 : old & 8) return node; }
+    has_temp = tree_has_temp_id(node);\n"""),
+    # MDL_NO: optimiser passes left out. 1 tail calls, 2 the step of a do loop's test, 4 and 8 loop invariants before and after, 16 induction,
+    # 32 loops turned round, 64 loops run once, 128 common code, 256 sharing in a block, 512 for to do, 1024 dt, 2048 dead stores, 4096 sharing
+    # across blocks
+    ('shcmdl','optimize_function','optimize_tail_calls();\n','if (!(old_setting("MDL_NO") & 1)) optimize_tail_calls();\n'),
+    ('shcmdl','optimize_function','move_increment_out_of_do_test(g_loop_tree);\n','if (!(old_setting("MDL_NO") & 2)) move_increment_out_of_do_test(g_loop_tree);\n'),
+    ('shcmdl','optimize_function','g_licm_pass = 0;\n    hoist_loop_invariants(g_loop_tree);\n','g_licm_pass = 0;\n    if (!(old_setting("MDL_NO") & 4)) hoist_loop_invariants(g_loop_tree);\n'),
+    ('shcmdl','optimize_function','g_licm_pass = 1;\n    hoist_loop_invariants(g_loop_tree);\n','g_licm_pass = 1;\n    if (!(old_setting("MDL_NO") & 8)) hoist_loop_invariants(g_loop_tree);\n'),
+    ('shcmdl','optimize_function','optimize_loop_induction(g_loop_tree);\n','if (!(old_setting("MDL_NO") & 16)) optimize_loop_induction(g_loop_tree);\n'),
+    ('shcmdl','optimize_function','select_loops_to_invert(g_loop_tree);\n','if (!(old_setting("MDL_NO") & 32)) select_loops_to_invert(g_loop_tree);\n'),
+    ('shcmdl','optimize_function','flatten_single_trip_loops(g_loop_tree);\n','if (!(old_setting("MDL_NO") & 64)) flatten_single_trip_loops(g_loop_tree);\n'),
+    ('shcmdl','optimize_function','merge_common_code();\n','if (!(old_setting("MDL_NO") & 128)) merge_common_code();\n'),
+    ('shcmdl','optimize_function','  common_subexpression_elimination();\n','  if (!(old_setting("MDL_NO") & 256)) common_subexpression_elimination();\n'),
+    ('shcmdl','optimize_function','convert_for_loops_to_do(g_loop_tree);\n','if (!(old_setting("MDL_NO") & 512)) convert_for_loops_to_do(g_loop_tree);\n'),
+    ('shcmdl','optimize_function','find_dt_opt_loops(g_loop_tree);\n','if (!(old_setting("MDL_NO") & 1024)) find_dt_opt_loops(g_loop_tree);\n'),
+    ('shcmdl','optimize_function','  }\n  while (eliminate_dead_stores(), g','  }\n  while ((old_setting("MDL_NO") & 2048 ? (void)(g_tree_changed = 0) : (void)eliminate_dead_stores()), g'),
+    ('shcmdl','optimize_function','  count_global_expressions();\n','  if (!(old_setting("MDL_NO") & 4096)) count_global_expressions();\n'),
+    # MDL_OLD_IV: 1: an expression of a loop's counter stops being one where the counter, a char or short, is extended. 2: a counter is 32 bits
+    ('shcmdl','scan_derived_induction_expr',"    if ((rank == '\\x03') || (child_rank < rank)) {\n",
+     "    if (old_setting(\"MDL_OLD_IV\") & 1 && child_rank < rank) { node->ivno = 0; return; }\n    if ((rank == '\\x03') || (child_rank < rank)) {\n"),
+    ('shcmdl','find_basic_induction_vars',"    if ((kind != 0x28) && (kind != 0x30)) {\n",
+     "    if ((kind != 0x28) && (kind != 0x30) && !(old_setting(\"MDL_OLD_IV\") & 2 && kind < 0x10)) {\n"),
+    # 4: i * 4 (an array's index) isn't stepped, i << 2 is. 8: only in a loop whose number of rounds is known. 16: no address is stepped
+    ('shcmdl','scan_derived_induction_expr',"  operand = node->child->next;\n  if ((operand->op == IL_CONST)",
+     "  if (old_setting(\"MDL_OLD_IV\") & 4) return;\n  operand = node->child->next;\n  if ((operand->op == IL_CONST)"),
+    ('shcmdl','scan_derived_induction_expr',"  first_ivno = operand->ivno;\n","  if (old_setting(\"MDL_OLD_IV\") & 16 && ty >= 0x40) return;\n  first_ivno = operand->ivno;\n"),
+    ('shcmdl','optimize_loop_induction',"  g_cur_loop = lp;\n","  if (old_setting(\"MDL_OLD_IV\") & 8 && lp->repet <= 0) return;\n  g_cur_loop = lp;\n"),
+    # MDL_OLD_ONCE: 1: nothing is taken out of a loop that runs once, `do { } while (0)`
+    ('shcmdl','hoist_loop_invariants',"  g_cur_loop = lp;\n","  if (old_setting(\"MDL_OLD_ONCE\") & 1 && lp->repet == 1) return;\n  g_cur_loop = lp;\n"),
+    # GEN_OLD_SWITCH=1: the comparisons of a switch stand behind its cases, with a jump to them in front
+    ('shcgen','generate_switch_statement','  bool use_compare_chain;\n','  bool use_compare_chain;\n  short old_label = 0, old_count = 0, old_default = 0;\n  ushort old_line = 0;\n  void *old_cases = 0;\n  int old_table = 0, old_min = 0, old_max = 0;\n'),
+    ('shcgen','generate_switch_statement','  if (use_compare_chain) {\n    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);\n  }\n','  if (use_compare_chain && old_setting("GEN_OLD_SWITCH") & 1) {\n    int *rec = (int *)g_switch_cases; int n;\n    old_line = uVar2; old_cases = g_switch_cases; old_count = g_switch_case_count; old_default = g_switch_default_label;\n    old_label = make_new_label_number(); uVar2 = 1;\n    for (n = 0; n < old_count; n++) if (rec[2 * n] < -0x80 || rec[2 * n] > 0x7f) uVar2 = 3;\n    fill_psd_record((psd *)&g_psd_scratch,OP_JUMP,\'\\x02\',\'\\0\',serial,filno,old_line,make_label_operand(old_label),(ea *)0x0,0,(char)CHAIN_SCRATCH_REG());\n    emit_psd_record((psd *)&g_psd_scratch,0);\n    uVar2 = uVar2 | CHAIN_JUMP_REGS(2); g_switch_cases = 0;\n    if (old_setting("GEN_OLD_JUMPREG") & 16384) g_last_chosen_reg = 3;\n  }\n  else if (use_compare_chain) {\n    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);\n  }\n'),
+    # 2: so does the jump through a table
+    ('shcgen','generate_switch_statement','  else {\n    uVar2 = emit_switch_jump_table(serial,sw);\n  }\n','''  else if (old_setting("GEN_OLD_SWITCH") & 2) {
+    old_table = 1; old_min = g_switch_min_case; old_max = g_switch_max_case;
+    old_line = uVar2; old_cases = g_switch_cases; old_count = g_switch_case_count; old_default = g_switch_default_label;
+    old_label = make_new_label_number(); uVar2 = 3;
+    fill_psd_record((psd *)&g_psd_scratch,OP_JUMP,'\\x02','\\0',serial,filno,old_line,make_label_operand(old_label),(ea *)0x0,0,(char)CHAIN_SCRATCH_REG());
+    emit_psd_record((psd *)&g_psd_scratch,0);
+    g_switch_cases = 0;
+  }
+  else {
+    uVar2 = emit_switch_jump_table(serial,sw);
+  }
+'''),
+    ('shcgen','generate_switch_statement','  if (g_break_label != 0) {\n    fill_label_record(',"  if (old_label != 0) {\n    fill_psd_record((psd *)&g_psd_scratch,OP_JUMP,'\\x02','\\0',serial,filno,old_line,make_label_operand(g_break_label),(ea *)0x0,0,(char)CHAIN_SCRATCH_REG());\n    emit_psd_record((psd *)&g_psd_scratch,0);\n    fill_label_record((psd *)&g_psd_scratch,OP_LABEL,old_label,(short)g_sptravel);\n    emit_psd_record((psd *)&g_psd_scratch,0);\n    g_switch_cases = old_cases; g_switch_case_count = old_count; g_switch_default_label = old_default;\n    if (old_table) { g_switch_min_case = old_min; g_switch_max_case = old_max; invalidate_register_contents(emit_switch_jump_table(serial,sw)); }\n    else invalidate_register_contents(emit_switch_compare_chain(serial,filno,old_line));\n    if (old_setting(\"GEN_OLD_JUMPREG\") & 32768) g_last_chosen_reg = 3;\n    if (g_switch_cases != 0) stock_free(g_switch_cases);\n    g_switch_cases = 0;\n  }\n  if (g_break_label != 0) {\n    fill_label_record("),
+    # GEN_OLD_DIV=1: only a division by 2 is done with shifts; those by 4, 8 and so on call _divls like any other
+    ('shcgen','select_node_template','      column = select_matrix_column(operand,rules,*(char *)((int)matrix + right_class * 2 + 0x15));\n','''      int old_val = 0;
+      if (old_setting("GEN_OLD_DIV") && (node->op == IL_DIV || node->op == IL_A_DIV) && operand && operand->op == IL_CONST && (node->type & 4) == 0 && operand->val > 2 && !(operand->val & operand->val - 1)) {
+        old_val = operand->val; operand->val = 3;
+      }
+      column = select_matrix_column(operand,rules,*(char *)((int)matrix + right_class * 2 + 0x15));
+      if (old_val) operand->val = old_val;
+'''),
+    # MDL_CONST_LOG=file (in the environment): a line for each constant that could be kept in a register: routine, constant, weight, its uses as
+    # block:number (L: in a loop), the block that all are reached through
+    ('shcmdl','choose_const_dominator',"  if (CONST_AT_ENTRY()) {\n","""  { char *lf = getenv("MDL_CONST_LOG"); extern FILE *fopen(const char*,const char*); 
+    if (lf) { FILE *f = fopen(lf,"a"); int *u = *(int **)((int)reg->chain + 8); bblock *d = (bblock *)u[1]; int *q; il_node *n = (il_node *)u[2];
+      fprintf(f,"%s ",(*(symbol **)(g_sd + 0x26efc))[(*(il_node **)(g_sd + 0x1e738))->symx].name);
+      if (*(short *)reg->chain == 4 || *(short *)reg->chain == 1) { int sx; if (n->op != IL_ID) n = n->child; sx = n->symx; fprintf(f,"%s ",sx > 0 ? (*(symbol **)(g_sd + 0x26efc))[sx].name : "?"); }
+      else fprintf(f,"#%08x ",*(unsigned *)((int)reg->chain + 4));
+      fprintf(f,"%d ",reg->priori);
+      for (q = u; q; q = (int *)*q) { int k = 0; il_node *r; bblock *b = (bblock *)q[1]; for (r = (il_node *)q[2]; r; r = r->refchn) k++; if (d) d = find_common_dominator(d,b); fprintf(f,"%d:%d%s,",b->number,k,b->lptbl ? "L" : ""); }
+      fprintf(f," %d%s\\n",d ? d->number : -1,d && d->lptbl ? "L" : ""); fclose(f); } }
+  if (CONST_AT_ENTRY()) {\n"""),
+    # ASM_OLD_ISSUE 2048: the scheduler takes a conditional branch for four bytes; 4096: any branch for two
+    ("shcasm", "commit_scheduled_pipeline_entry",
+     """((op_code == OP_JSR || (op_code == OP_RTS)))) || (op_code == OP_BT_S)) ||""",
+     """((op_code == OP_JSR || (op_code == OP_RTS)))) || (op_code == OP_BT_S)) ||
+      (old_setting("ASM_OLD_ISSUE") & 2048 && (op_code == OP_BT || op_code == OP_BF)) ||"""),
+    ("shcasm", "commit_scheduled_pipeline_entry",
+     """    g_pipeline_code_offset = g_pipeline_code_offset + '\\x04';""",
+     """    g_pipeline_code_offset = g_pipeline_code_offset + (old_setting("ASM_OLD_ISSUE") & 4096 ? 2 : 4);"""),
+    # PHASE_LOG=file: every address the scheduler gives a label, next to what it had counted
+    ("shcasm", "commit_scheduled_pipeline_entry",
+     """    g_pipeline_code_offset = (char)label_sym->value;""",
+     """    if (getenv("PHASE_LOG")) {
+      FILE *f = fopen(getenv("PHASE_LOG"), "a");
+      if (f) { fprintf(f, "%s %d value %x counted %x\\n", (label_sym->kind & 0x1f) == 1 ? label_sym->name : "-", label_sym->number, (int)label_sym->value, g_pipeline_code_offset & 0xff); fclose(f); }
+    }
+    g_pipeline_code_offset = (char)label_sym->value;"""),
+    # ASM_OLD_WINDOW=n: the scheduler sees at most n instructions at once, for 32
+    ("shcasm", "load_pipeline_window", """  n_entries = 0;
+  last_entry = (pipeline_entry *)0x0;""", """  int window = old_setting("ASM_OLD_WINDOW");
+  if (window <= 0 || window > 0x20) window = 0x20;
+  n_entries = 0;
+  last_entry = (pipeline_entry *)0x0;"""),
+    ("shcasm", "load_pipeline_window", """         (n_entries < 0x20))) {""", """         (n_entries < window))) {"""),
+    ("shcasm", "load_pipeline_window", """(OP_FLABEL < cur_rec.op)) && (n_entries < 0x20)""", """(OP_FLABEL < cur_rec.op)) && (n_entries < window)"""),
+    ("shcasm", "load_pipeline_window", """(0x1f < n_entries)""", """(window - 1 < n_entries)"""),
+    ("shcasm", "load_pipeline_window", """if ((n_entries < 0x20) && (cur_rec.op == OP_C_JMP))""", """if ((n_entries < window) && (cur_rec.op == OP_C_JMP))"""),
+    # MDL_OLD_ENDLESS=1: for(;;) and while(1) become do while(1), so that nothing jumps to a test that isn't there
+    ("shcmdl", "convert_for_loops_to_do",
+     """    if (((lp->repet != 0) || ((lp->flag & 0x8000) != 0)) && ((lp->flag & 0x1000) == 0)) {""",
+     """    if (old_setting("MDL_OLD_ENDLESS") & 1 && (lp->node->op == IL_FOR || lp->node->op == IL_WHILE)) {
+      il_node *test = lp->node->child->next;
+      if (lp->node->op == IL_FOR) test = test->next->next;
+      if (test && (test->op == IL_NULL || test->op == IL_CONST && test->val != 0)) {
+        if (lp->node->op == IL_FOR) {
+          delete_operand(lp->node,3);
+          delete_operand(lp->node,1);
+          test = lp->node->child->next;
+        }
+        if (test->op == IL_NULL) { test->op = IL_CONST; test->type = '\\x10'; test->val = 1; test->nodes = '\\x01'; }
+        lp->node->op = IL_DO;
+        lp->flag = lp->flag | 0x400;
+        return;
+      }
+    }
+    if (((lp->repet != 0) || ((lp->flag & 0x8000) != 0)) && ((lp->flag & 0x1000) == 0)) {"""),
+    # GEN_OLD_MUL=1: x * (2^l + 2^h) is (x << l) + (x << h), not (x + (x << (h - l))) << l
+    ("shcgen", "expand_multiply_by_constant",
+     """  cost = 1;
+  run_length = count_leading_bits_equal(multiplier,0x20,0);""",
+     """  if (old_setting("GEN_OLD_MUL") && emit && !negative && !(multiplier & 1)) {
+    uint low = multiplier & -multiplier, high = multiplier ^ low;
+    int l = 0, h = 0;
+    if (high && !(high & high - 1)) {
+      while (low >> l != 1) l++;
+      while (high >> h != 1) h++;
+      emit_shift_by_constant(dest, '\\x02', l);
+      emit_shift_by_constant(*source, '\\x02', h);
+      dst_copy = copy_ea(dest);
+      src_copy = copy_ea(*source);
+      emit_psd_for_node(0x60, -1, '\\0', '\\x02', src_copy, dst_copy, (gen_node *)0x0);
+      return 1;
+    }
+  }
+  cost = 1;
+  run_length = count_leading_bits_equal(multiplier,0x20,0);"""),
+    # GEN_OLD_MEMBER=1: p->m |= 1 with m far away: r0 isn't the index when the operation wants it for itself
+    ("shcgen", "prepare_member_node",
+     """       (((parent_op != IL_ASSIGN && ((""",
+     """       (((parent_op != IL_ASSIGN && !(old_setting("GEN_OLD_MEMBER") && (parent_op == IL_A_OR || parent_op == IL_A_XOR || parent_op == IL_A_AND) &&
+         node->next && node->next->op == IL_CONST && node->next->val >= 0 && node->next->val < 256) && (("""),
+    # GEN_OLD_CHAIN: f((v = p->m)->a, v) with v in memory: the value isn't computed in the register where it's wanted
+    # but in a scratch one, stored, and copied. 1: decided after the right side, 2: before it; 4: also in v = p->m = value
+    ("shcgen", "generate_assign_node",
+     """  saved_var_gpr_mask = g_var_gpr_mask;
+  left_reg_handed_over = false;""",
+     """#define OLD_CHAIN(when) if (old_setting("GEN_OLD_CHAIN") & when && node->parent && ((left->desc->value).type & 0x1f) != 1 && \\
+      (old_setting("GEN_OLD_CHAIN") & 4 || node->parent->op != IL_ASSIGN) && node->desc->pref_regs != 1) \\
+    { if (right->desc->pref_regs == node->desc->pref_regs && when == 2) right->desc->pref_regs = 0; node->desc->pref_regs = 0; }
+  OLD_CHAIN(2)
+  saved_var_gpr_mask = g_var_gpr_mask;
+  left_reg_handed_over = false;"""),
+    ("shcgen", "generate_assign_node",
+     """  g_var_gpr_mask = saved_var_gpr_mask;
+""",
+     """  g_var_gpr_mask = saved_var_gpr_mask;
+  OLD_CHAIN(1)
+"""),
+    # PEP_OLD_THREAD: a branch to a block that only jumps on isn't sent on when that jump 1: leaves a loop, 2: goes back to its top
+    ("shcpep", "simplify_flow_block",
+     """!pep_no_thread_here((int *)block, (int *)pfVar1) &&""",
+     """!pep_no_thread_here((int *)block, (int *)pfVar1) && !jump_crosses_loop(block, pfVar1) &&"""),
+    ("shcpep", "simplify_flow_block",
+     """char __cdecl simplify_flow_block(flow_block *block)""",
+     """static int comes_before(flow_block *a, flow_block *b) { for (; a; a = a->next) if (a == b) return 1; return 0; }
+static int jump_crosses_loop(flow_block *from, flow_block *to)
+{
+  int rule = old_setting("PEP_OLD_THREAD"); flow_block *b;
+  if (!rule) return 0;
+  if (comes_before(to, from)) return rule & 2;
+  b = to->prev;    /* what follows a loop follows its jump back */
+  if (!(rule & 1) || !b || !b->target || !comes_before(b->target, from)) return 0;
+  while (b->prev && b->code && !b->code->labno) b = b->prev;
+  return !b->prev || !(b->prev->flags & 1);    /* a switch's comparisons jump back too, but no case runs into them */
+}
+char __cdecl simplify_flow_block(flow_block *block)"""),
+    # PEP_OLD_JUMP 128: but the jump to an empty default behind a switch's comparisons isn't kept
+    ("shcpep", "simplify_flow_block",
+     """keep_jump_to_next((int *)block) ||""",
+     """(keep_jump_to_next((int *)block) && !(old_setting("PEP_OLD_JUMP") & 128 && ends_comparisons(pfVar1))) ||"""),
+    ("shcpep", "simplify_flow_block",
+     """static int jump_crosses_loop(""",
+     """static int ends_comparisons(flow_block *jump)
+{
+  flow_block *before = jump->prev; psd *rec;
+  if (!before || !before->code || !before->target || !jump->code || jump->code->labno) return 0;
+  rec = find_block_final_record(before->code);
+  return rec && rec->op == OP_JUMPT && comes_before(before->target, before);
+}
+static int jump_crosses_loop("""),
+    # GEN_OLD_LAST, what is still remembered of the last register chosen: 16: when r0 was wanted for a move, 128: when nothing
+    # special was; 32: when a node's registers are given back; 64: r0 is never the last register
+    ("shcgen", "choose_move_entry_register",
+     """ushort __cdecl
+choose_move_entry_register
+""",
+     """static short choose_and_remember(ushort avoid, int wanted, char up, char last)
+{
+  short reg = choose_general_register(avoid, wanted, up);
+  if (wanted == 1 ? old_setting("GEN_OLD_LAST") & 16 : wanted == 0 ? old_setting("GEN_OLD_LAST") & 128 : 0) g_last_chosen_reg = last;
+  return reg;
+}
+#define choose_general_register(avoid, wanted, up) choose_and_remember(avoid, wanted, up, old_last)
+ushort __cdecl
+choose_move_entry_register
+"""),
+    ("shcgen", "choose_move_entry_register",
+     """  ushort avoid_mask;
+""",
+     """  ushort avoid_mask;
+  char old_last = g_last_chosen_reg;
+"""),
+    ("shcgen", "release_node_registers",
+     """  if (!RELEASE_KEEPS_LAST()) {""",
+     """  if (!RELEASE_KEEPS_LAST() && !(old_setting("GEN_OLD_LAST") & 32)) {"""),
+    ("shcgen", "choose_general_register",
+     """  g_last_chosen_reg = chosen;
+""",
+     """  if (chosen || !(old_setting("GEN_OLD_LAST") & 64)) g_last_chosen_reg = chosen;
+"""),
+    # GEN_OLD_RANK 16: the last register chosen comes behind the others among the wanted ones too; 32: only if more than one is wanted
+    ("shcgen", "rank_register_choice",
+     """      return 1;
+    }
+    return 0;""",
+     """      return 1;
+    }
+    if ((old_setting("GEN_OLD_RANK") & 16 || old_setting("GEN_OLD_RANK") & 32 && (preferred & preferred - 1)) && contents != g_fpr_contents && g_last_chosen_reg == reg) return 1;
+    return 0;"""),
+    # GEN_OLD_RANK 128: 1 doesn't go for a register that holds what was just saved on the stack
+    # GEN_OLD_RANK 64: a wanted register that holds a known value is as good as an empty one
+    ("shcgen", "rank_register_choice",
+     """    if ((reg < 4) && (((contents""",
+     """    if ((reg < 4) && !(old_setting("GEN_OLD_RANK") & 64) && (((contents"""),
+    # GEN_OLD_JUMPREG 32: nor does the one of a conditional branch
+    ("shcgen", "prepare_comparison_node",
+     """    reg = choose_general_register((ushort)excluded,mask,cVar2);
+""",
+     """    { char old_last = g_last_chosen_reg;
+    reg = choose_general_register((ushort)excluded,mask,cVar2);
+    if (old_setting("GEN_OLD_JUMPREG") & 32) g_last_chosen_reg = old_last; }
+"""),
+    # GEN_OLD_TEST: a char or short in memory that is tested is extended first if unsigned, as one in a register is
+    ("shcgen", "emit_branch_on_node_value",
+     """        entries = (tmpl_entry *)&g_test_short_mem_entries;
+""",
+     """        static const ushort old_entries[4][6] = {{0xc00,0,0xa8,0x67,0x68,0},{0x1700,0,0x67,0x67,0xfa,0},{0x85,0,0x67,0x67,0xfa,0},{0xff00,0,0xfa,0xfa,0xfa,0}};
+        entries = old_setting("GEN_OLD_TEST") ? (tmpl_entry *)old_entries : (tmpl_entry *)&g_test_short_mem_entries;
+"""),
+    # GEN_OLD_RELOAD: with GEN_RELOAD, the last reference to a variable in memory that a register still holds reads it again, 1: into another register
+    ("shcgen", "find_register_holding_variable",
+     """  if (RELOAD_LAST_USE(node)) {
+    return -1;""",
+     """  if (RELOAD_LAST_USE(node)) {
+    if (old_setting("GEN_OLD_RELOAD") & 1 && !is_fpr)
+      for (reg = 0; reg < 4; reg++) {
+        slot = contents + reg;
+        if (slot->u.lreg == -(short)lreg && (slot->flags & 0x40) == 0 && (int)node->symx == slot->value && slot->type == type) { g_last_chosen_reg = (char)reg; break; }
+      }
+    return -1;"""),
+    # GEN_OLD_VALUE: the value of (v = m), where m isn't in a register, is v, read again, not the scratch register it went through:
+    # 1: m in memory, 2: m a constant; 4: not in u = v = m
+    ("shcgen", "generate_assign_node",
+     """LAB_0040dfd7:
+  if (left_reg_handed_over) {""",
+     """  if (node->parent && node->desc->usage != 0 && node->desc->tmpl && node->desc->tmpl->result == 3 && ((right->desc->value).type & 0x1f) != 1 &&
+      ((left->desc->value).type & 0x1f) != 1 && old_setting("GEN_OLD_VALUE") & (right->op == IL_CONST ? 2 : 1) &&
+      !(old_setting("GEN_OLD_VALUE") & 4 && node->parent->op == IL_ASSIGN)) {
+    ea *from = left->desc->mem_ea;
+    if (!from || !(from->type & 0x1f)) from = &left->desc->dest;
+    if (!(from->type & 0x1f)) from = left->desc->flags2 & 8 ? &g_ea_pop : &left->desc->value;
+    node->desc->busy_regs = left->desc->busy_regs;
+    node->desc->frame_top = left->desc->frame_top;
+    copy_ea_into(&node->desc->value,from);
+    node->desc->opnd_class = left->desc->opnd_class;
+  }
+LAB_0040dfd7:
+  if (left_reg_handed_over) {"""),
+    # ASM_OLD_ISSUE, what isn't an access to memory for the scheduler's rule about addresses: 8192: @-r; 16384: @r+; 32768: a multiplication;
+    # 65536: any store
+    ("shcasm", "pipeline_entry_uses_memory_stage",
+     """  return uses_memory;""",
+     """  {
+    int old = old_setting("ASM_OLD_ISSUE"), op = g_pipeline_window[index].rec.op;
+    ea *from = g_pipeline_window[index].rec.ea1, *to = g_pipeline_window[index].rec.ea2;
+    if (old & 8192 && to && (to->type & 0x1f) == 3) return 0;
+    if (old & 16384 && from && (from->type & 0x1f) == 4) return 0;
+    if (old & 32768 && (op == OP_MUL || op == OP_MULS || op == OP_MULU)) return 0;
+    if (old & 65536 && from && (from->type & 0x1f) == 1) return 0;
+  }
+  return uses_memory;"""),
+    # PEP_OLD_POOL 1: the 1994 compiler writes its constants much sooner. The limits are the known ones, but the one for words
+    # holds for longs too, and what a routine's start and end, a return, a call and an access to the stack come to is put higher.
+    ("shcpep", "decide_literal_pool_placement",
+     """  local_4 = (uint)sVar1;""",
+     """  local_4 = (uint)sVar1;
+  if (old_setting("PEP_OLD_POOL")) {
+    if (op == OP_ENTER) local_4 = pool_size("PEP_POOL_ENTER", 58);
+    if (op == OP_EXIT) local_4 = pool_size("PEP_POOL_EXIT", 50);
+    if (op == OP_RETURN) local_4 = pool_size("PEP_POOL_RETURN", 23) - (count_saved_registers((short)g_current_aux_index) < 2 ? 0 : 4);
+    if (op == OP_MOV_LOC) local_4 += pool_size("PEP_POOL_LOCAL", 6);
+    if (op == OP_MOVA_LC) local_4 += pool_size("PEP_POOL_LOCADR", 1);
+    if (op == OP_MOVI) local_4 += local_4 ? pool_size("PEP_POOL_MOVI", 0) + (rec->ea1->labels || (short)rec->ea1->disp != rec->ea1->disp ? pool_size("PEP_POOL_LONG", 0) :
+        (signed char)rec->ea1->disp != rec->ea1->disp ? pool_size("PEP_POOL_WORD", 3) : pool_size("PEP_POOL_BYTE", 3)) : pool_size("PEP_POOL_FOLDED", 6);
+  }"""),
+    ("shcpep", "decide_literal_pool_placement",
+     """(iVar2 = PEPK(LIM_L, 0x3fc), g_pool_segment""",
+     """(iVar2 = old_setting("PEP_OLD_POOL") ? 0x1fe : PEPK(LIM_L, 0x3fc), g_pool_segment"""),
+    ("shcpep", "decide_literal_pool_placement",
+     """if (PEPK(FORCE_L, 0x3cc) < (int)""",
+     """if ((old_setting("PEP_OLD_POOL") ? 0x1ce : PEPK(FORCE_L, 0x3cc)) < (int)"""),
+    ("shcpep", "decide_literal_pool_placement",
+     """uint __cdecl decide_literal_pool_placement(psd *rec,FILE *lit_out)
+""",
+     """static int pool_size(const char *name, int usual) { char *v = getenv(name); return v ? atoi(v) : usual; }
+
+uint __cdecl decide_literal_pool_placement(psd *rec,FILE *lit_out)
+"""),
+    # and no constant is shared: each counts its bytes again, wherever it is used
+    ("shcpep", "find_pool_literal",
+     """  found = 0;
+  hash = value;""",
+     """  if (old_setting("PEP_OLD_POOL") & 2) return 0;
+  found = 0;
+  hash = value;"""),
+    # ASM_OLD_SHIFTS=1: that two shifts both set the T bit keeps neither behind the other, where nothing but a comparison's branch reads T
+    ("shcasm", "build_pipeline_dependency_graph",
+     """  g_pipeline_edge_count = 0;
+""",
+     """  g_pipeline_edge_count = 0;
+  if (old_setting("ASM_OLD_SHIFTS")) {
+    int last = (short)g_pipeline_window_last_index, k, read = 0;
+    psd_op op = g_pipeline_window[last].rec.op, cmp = last ? g_pipeline_window[last - 1].rec.op : OP_DUMMY_00;
+    if ((op == OP_BT || op == OP_BF || op == OP_BT_S || op == OP_BF_S) && (cmp == OP_TST || (OP_CMP_EQ <= cmp && cmp <= OP_CMP_STR))) last--;
+    for (k = 0; k <= last; k++) if (g_pipeline_window[k].refreg[1] & g_register_bit_masks[0]) read = 1;
+    if (!read) for (k = 0; k <= last; k++) {
+      op = g_pipeline_window[k].rec.op;
+      if (op == OP_SHAL || op == OP_SHAR || op == OP_SHLL || op == OP_SHLR) g_pipeline_window[k].setreg[1] &= ~g_register_bit_masks[0];
+    }
+  }
+"""),
+    # ASM_OLD_FULL=1: where the scheduler's 32 entries (the routine's label is one) end in the middle of a block, the last one stays last
+    ("shcasm", "mark_pipeline_tail_barrier",
+     """  last_index = (short)g_pipeline_window_last_index;
+""",
+     """  last_index = (short)g_pipeline_window_last_index;
+  if (old_setting("ASM_OLD_FULL") && last_index == 31) {
+    g_pipeline_window[31].setreg[0] = g_pipeline_window[31].setreg[1] = 0xffffffff;
+    g_pipeline_window[31].flags |= 0x4000;
+  }
+"""),
+]
+# in a file of its own: the table of addresses takes the start of a file's code for the routine the file is named after
+OLDC='int old_setting(const char *);\n'
+OLDF='#include <stdlib.h>\nint old_setting(const char *n) { const char *v = getenv(n); return v ? atoi(v) : 0; }\n'
+
+
+def build(st):
+    D=W/st; shutil.rmtree(D,ignore_errors=True); (D/'o').mkdir(parents=True)
+    shutil.copytree(R/st/'src',D/'src'); shutil.copytree(R/st/'include',D/'include')
+    f=D/'include/ghidra_stubs.h'; t=f.read_text(encoding='latin1'); a='#if _MSC_VER < 1300'; assert t.count(a)==1
+    f.write_text(t.replace(a,'#if defined(_MSC_VER) && _MSC_VER < 1300'),encoding='latin1')
+    for f in D.glob('src/*.c'):
+        t=f.read_text(encoding='latin1')
+        n=t.replace('__asm { mov eax,[ebp+4] } __asm { mov ra_,eax }','ra_ = (unsigned)__builtin_return_address(0);').replace('__asm { mov fp,ebp }','fp = (unsigned *)__builtin_frame_address(0);')
+        if n!=t: f.write_text(n,encoding='latin1')
+    if st=='shcmdl':     # wibo's setjmp is of no use to a MinGW program: ours keeps ebx esi edi ebp esp and the return address
+        for f in D.glob('src/*.c'):
+            t=f.read_text(encoding='latin1')
+            if '#include <setjmp.h>' in t:
+                f.write_text(t.replace('#include <setjmp.h>','#include <setjmp.h>\n#undef setjmp\n#undef longjmp\nint our_setjmp(void *) __attribute__((returns_twice)); void our_longjmp(void *,int) __attribute__((noreturn));\n#define setjmp(b) our_setjmp(b)\n#define longjmp(b,v) our_longjmp(b,v)'),encoding='latin1')
+        (D/'src/_setjmp.c').write_text('''__asm__(".text\\n.globl _our_setjmp\\n_our_setjmp:\\n movl 4(%esp),%eax\\n movl %ebx,(%eax)\\n movl %esi,4(%eax)\\n movl %edi,8(%eax)\\n movl %ebp,12(%eax)\\n leal 4(%esp),%ecx\\n movl %ecx,16(%eax)\\n movl (%esp),%ecx\\n movl %ecx,20(%eax)\\n xorl %eax,%eax\\n ret\\n"
+".globl _our_longjmp\\n_our_longjmp:\\n movl 4(%esp),%edx\\n movl 8(%esp),%eax\\n testl %eax,%eax\\n jne 1f\\n incl %eax\\n1: movl (%edx),%ebx\\n movl 4(%edx),%esi\\n movl 8(%edx),%edi\\n movl 12(%edx),%ebp\\n movl 16(%edx),%esp\\n jmp *20(%edx)\\n");\n''')
+    (D/'src/_oldsetting.c').write_text(OLDF)
+    for stage,name,a,b in OLD:
+        if stage!=st: continue
+        f,=D.glob('src/*_%s.c'%name); t=f.read_text(encoding='latin1'); assert t.count(a)==1,(name,a)
+        t=t.replace(a,b)
+        if OLDC not in t: i=t.index('\n',t.rindex('\n#include')+1); t=t[:i]+'\n'+OLDC+t[i:]
+        f.write_text(t,encoding='latin1')
+    def cc(f):
+        renamed=[]
+        while 1:
+            p=subprocess.run([CC,*FL,'-I',str(D/'include'),'-I',str(D/'src'),'-o',str(D/'o'/(f.stem+'.o')),str(f)],capture_output=True,text=True)
+            c=[x for x in set(re.findall(r"error: conflicting types for .(\w+)",p.stderr)) if x not in renamed]
+            if p.returncode==0 or not c: return f.name,p.returncode,p.stderr,renamed
+            # declared f(), defined with char or short parameters: hide the declaration from the file that defines it
+            L=f.read_text(encoding='latin1').split('\n'); inc=[i for i,l in enumerate(L) if l.startswith('#include')]
+            L[inc[-1]+1:inc[-1]+1]=['#undef '+x for x in c]; L[inc[0]:inc[0]]=['#define %s %s__declared'%(x,x) for x in c]
+            f.write_text('\n'.join(L),encoding='latin1'); renamed+=c
+    src=sorted(D.glob('src/*.c'))
+    with ThreadPoolExecutor(4) as ex: r=list(ex.map(cc,src))
+    bad=[x for x in r if x[1]]; print(st,len(src),'files',sum(bool(x[3]) for x in r),'had declarations hidden',len(bad),'failed')
+    for b in bad: print(b[0],'\n'.join(l for l in b[2].splitlines() if 'error' in l)[:600])
+    if bad: return False
+    def ld():
+        return subprocess.run([CC,'-static','-o',str(D/(st+'.exe')),*sorted(str(D/'o'/(s.stem+'.o')) for s in src),'-Wl,--image-base=0x10000000','-Wl,--disable-dynamicbase','-Wl,-Map='+str(D/'m.map'),'-ladvapi32','-lshell32','-luser32'],capture_output=True,text=True)
+    def reloc():
+        addr={}
+        for l in re.sub(r'\n +(0x)',r' \1',(D/'m.map').read_text(errors='ignore')).splitlines():
+            m=re.match(r'\s*\.text\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+(\S+)',l)
+            if m and int(m[2],16):
+                k=re.search(r'004[0-9A-Fa-f]{5}',Path(m[3]).name)
+                if k: addr.setdefault(int(k[0],16),int(m[1],16))
+            m=re.match(r'\s+0x([0-9a-f]+)\s+_(\S+)$',l)
+            if m:
+                for k in re.finditer(r'004[0-9A-Fa-f]{5}',m[2]): addr[int(k[0],16)]=int(m[1],16)
+        n=[0,0,0]; miss=[]
+        def rp(m):
+            a=addr.get(int(m[1],16))
+            if a is None: miss.append(m[1]); return m[0]
+            n[a!=int(m[2],16)]+=1; return '{ 0x%su, 0x%08Xu }'%(m[1],a)
+        f=D/'src/_relocs.c'; f.write_text(re.sub(r'\{\s*0x(004[0-9A-Fa-f]{5})u,\s*0x([0-9A-Fa-f]{8})u\s*\}',rp,f.read_text())); return n[1],n[0],miss
+    for i in range(4):
+        p=ld()
+        if p.returncode: print(p.stderr[-3500:]); return False
+        moved,same,miss=reloc(); print(st,'linked; addresses moved',moved,'same',same,'not found',len(miss),miss[:8])
+        if not moved: break
+        print(cc(D/'src/_relocs.c')[1])
+    shutil.copy(D/(st+'.exe'),OUT/'bin')
+    return True
+
+
+if __name__=='__main__':
+    if len(sys.argv)<3: sys.exit(__doc__)
+    CLONE,OUT=Path(sys.argv[1]).resolve(),Path(sys.argv[2]).resolve(); R=CLONE/'rebuild'; W=OUT/'work'
+    stages=sys.argv[3:] or ['shcmdl','shcgen','shcpep','shcasm']; (OUT/'bin').mkdir(parents=True,exist_ok=True)
+    for s in stages: (OUT/'bin'/(s+'.exe')).unlink(missing_ok=True)     # a build that fails leaves none, not Hitachi's
+    for f in (CLONE/'extracted/bin').iterdir():      # what isn't built here; stages built earlier stay
+        if f.is_file() and f.stem.lower() not in stages and not (OUT/'bin'/f.name).exists(): shutil.copy2(f,OUT/'bin')
+    sys.exit(not all([build(s) for s in stages]))

@@ -1,0 +1,13 @@
+build/
+__pycache__/
+*.pyc
+
+# never committed: compilers, SDKs, games
+compiler
+sbl/
+*.exe
+*.EXE
+*.LIB
+*.bin
+*.iso
+*.chd

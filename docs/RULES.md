@@ -1,0 +1,114 @@
+# What the compiler of 1994 did differently
+
+SHC 5.0 Release 26 (1998) is the base. Each rule below makes it behave like the older one in one respect. A rule is a setting, read from the
+environment; without its setting nothing changes. `tools/profiles.py` has the set that fits best, and the comments in `tools/shcbuild.py` say what each
+value of a setting does. Most values are sums: 3 is 1 and 2.
+
+## How a rule is found
+1. Take code whose source is known. For the Saturn that is Sega's own library: source and Hitachi's output are on the same developer disc.
+2. Compile it, and look at the routines that differ in one or two places only: `python tools/shcfit.py @` lists them, `python tools/shcfit.py NAME` shows one.
+3. Find the smallest C that shows the difference, with `tools/shc.py`.
+4. Count both forms in the whole game or library. A real rule has 0 of one form, or nearly: 5.0 reads a table by `mov.l =table,r0 / mov.w @(r0,r4),r4`,
+   and Panzer Dragoon never does.
+5. Find the place in the compiler, add a setting, and measure everything again. It stays if routines are gained and none is lost
+   (`python tools/shcfit.py try GEN_OLD_INDEX=0`).
+
+A rule that helps one routine and harms two is the wrong rule: the cause is elsewhere.
+
+## The rules
+From Sega's library:
+- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=2550`, `ASM_OLD_WINDOW=31`). `shcfit.py order` takes the blocks that have the same instructions as
+  Sega's: 1274 of 1367 are in the same order. Those looked at come to the scheduler in another order. The rules:
+  - at an address divisible by 4 anything may come, at the others no access to memory; so a routine must be compared where the
+    library has it, modulo 4. 5.0 wants an access to memory at the first
+  - what an instruction sets free waits for the next round
+  - a load from the literal pool is an access to memory and stays behind a store. 5.0 has an exception for it
+  - the comparison before `bt` or `bf` stays last
+  - a block that runs into a label, or ends in `jmp` or `bra`, is left as it is
+  - it sees 31 instructions at once, 5.0 sees 32
+  - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
+    constants before it went
+  - so is a block with `stc` or `ldc` in it, as `set_imask` makes (10 more routines, none worse)
+- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=217`, `GEN_OLD_LEFT=95`, `GEN_OLD_PICK=31`): a tested value goes to r0; a scratch
+  register that holds a known value is as good as an empty one; the left side of `a > b`, `a + b` and `a - b` gets its register first; `*p` of
+  a pointer variable is loaded into the register that held the address; the address of a call goes to r3 each time. The registers wanted for a value take turns as the others do, whatever they still hold
+  (`GEN_OLD_RANK` 16 and 64). The spare register of a jump is picked as if none had been chosen before it (`GEN_OLD_JUMPREG=24320`).
+- **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=165`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
+  that return. A branch that leaves a loop through its `break` isn't shortened (`PEP_OLD_THREAD=3`), and there is no jump to an empty `default`.
+- **Bytes and words at `@(d,rN)`** can be loaded to r0 only. They are copied to another register at once, 5.0 goes on in r0
+  (`GEN_OLD_R0=103`), and a value isn't made in r0 because it will be stored there: `or r3,r2 / extu.w r2,r2 / mov r2,r0 / mov.w r0,@(2,r14)`.
+- **Extensions** (`GEN_OLD_EXT=7`): chars and shorts are extended before they are compared or tested, and so is an int put into one, before
+  it is stored. 5.0 leaves out all of these. One is dropped after all: that of r0 when r0 gets a constant next (`PEP_OLD_EXT=64`).
+- **Bit fields** (`GEN_OLD_BITS=1`): one in 32 bits is written by calling `_bfslu`, never by `or #4,r0`. Sega's libraries do that 239
+  times. A constant put into one counts as a use and is kept in a register (`MDL_OLD_IMM=4`): `mov #1,r13 / ... / mov r13,r0`.
+- **The slot of `rts`** is filled over `add #4,r15` too (`PEP_OLD_LEAVE=1`). To 5.0 freeing the frame touches all memory.
+- **Constants kept in a register** (`MDL_OLD_ENTRY=4`) are loaded at the routine's entry, unless one block outside loops has all the uses, or each use
+  is reached from their common block with no other way into it. 5.0 looks for the best place, such as the front of a loop.
+- **Conversions** (`MDL_OLD_CAST=64`): an operation on chars and shorts is done in 32 bits with its `extu` and `exts`; 5.0 makes it
+  narrower. `x op= y` is made narrower by both.
+- `x &= ~0x26` with a 16-bit x is `mov #-39`, 5.0 loads H'0000FFD9 (`MDL_OLD_MASK=3`).
+- **Masks** (`MDL_OLD_IMM=2`, with the 4 above 6): in `(x & 4) == 4` the 4 is used twice and gets a register (`mov #4,r7 / and r7,r3 / cmp/eq r7,r3`). 5.0
+  takes the second one for an immediate that costs nothing (`and #4,r0 / cmp/eq #4,r0`). The game has 30 of the first kind and 3 of
+  the second, as the atolm project (Panzer Dragoon Saga) counted before us. DMA: 0.733 to 0.881 with this rule alone.
+- **Slots** (`PEP_OLD_SLOT=1`): nothing from behind the `if` is put into the slot of its `bt.s` or `bf.s`.
+- `x &= c` and `x |= c` on a field out of reach load the constant first and then the r0 of `@(r0,rN)` (`PEP_OLD_CONST=3`): 27 of 28 in
+  Sega's libraries.
+- **Whole passes are missing**: nothing computed in one block is used in another (`MDL_OLD_GCSE=15`), and a loop that runs once stays a loop
+  (`MDL_NO=64`).
+- **Loops**: `table[i]` is computed afresh each time, `i << 2` is stepped, `i * 4` isn't (`MDL_OLD_IV=7`). `for(;;)` and `while(1)` have no jump to a
+  test (`MDL_OLD_ENDLESS=1`).
+- **`switch`** (`GEN_OLD_SWITCH=1`): the comparisons stand behind the cases, with a jump to them in front.
+- `x * 10` is `(x << 1) + (x << 3)`, 5.0 has `(x + (x << 2)) << 1` (`GEN_OLD_MUL=1`).
+- **Variables in memory** are read again more often: at the last use, into another register (`GEN_OLD_RELOAD=1`), and as the value of an
+  assignment to them (`GEN_OLD_VALUE=3`). A shared value that is stored is computed in a scratch register and copied (`GEN_OLD_CHAIN=1`).
+- An unsigned value from memory is extended before it is tested (`GEN_OLD_TEST=1`), and what r0 holds is forgotten at a conditional branch
+  (`PEP_R0_FORGET=3`).
+- `x |= 32` on a field out of reach doesn't use r0 as the index when `or` needs it (`GEN_OLD_MEMBER=1`).
+- **Where the constants are written** (`PEP_OLD_POOL=3`): this alone took the routines with the same bytes from 57 to 223. The compiler adds up what the
+  code since the last constants may come to, and at a jump that passes 462 bytes it writes them behind the jump before. That rule and that
+  limit are 5.0's. The old one has the limit for longs too, estimates more, and counts a constant each time it is used. Its sizes were
+  fitted, not read anywhere: a start is 58, an exit 50, a return 23 or 19, a local 6 more than 5.0's, an address on the stack 1 more, a constant about 6 in all.
+  One wrong decision moves all that follow in the file. **The sizes are the least sure thing here**: 1 or 2 more or less gives 180 to 220.
+- Two passes of the peephole stage didn't exist yet: the one that puts a copy into the operation after it, and the one that loads what
+  is compared into r0 (`PEP_SKIP=12`; the second makes little difference, so it is less sure).
+- `ASM_SPECREG=1` isn't a difference of the old compiler but the way around a bug in 5.0 Release 26, Hitachi's own program included: it
+  can read the result of a multiplication (`sts macl,r0`) before the `mul.l`. The game never does.
+- Of the arcade's rules: `MDL_LOOP_INV=3`, `GEN_MEM_INDEX=1`, `MDL_ARG_CONST=3`, `PEP_AUTOINC=1`, `GEN_R0VAR=1`, `MDL_TEST_REPLACE=1`, `MDL_MASK_AND=1`.
+  Together they give 0.010; the last four little each, so they are less sure.
+
+From Panzer Dragoon itself, tried on the library after that:
+- It was called with `-speed` and a limit for inlining of 12 to 16 (`-inline=12` here; 5.0's own is 20).
+- It isn't quite the compiler of Sega's library: `*p++ = x` steps p before it stores, and `while (n--)` tests a copy (32 times in the game, the
+  other form never; the library is the other way round). the profile `panzer` has this difference (`PEP_OLD_EXT=68`).
+- Two shifts don't wait for each other, though both set the T bit (`ASM_OLD_SHIFTS=1`).
+- Where the scheduler's 32 entries end in the middle of a block, they are scheduled all the same, and the last one stays last (`ASM_OLD_FULL=1`).
+- A scratch register that holds what was just saved on the stack is not as good as an empty one (`GEN_OLD_RANK=217`). The library agrees.
+- What is read by `*p++` and stored at once goes through r1; a load from the stack doesn't keep its register in use (`PEP_OLD_COPY=3`).
+- Signed `/ 2` is done in place, `/ 4` and up call `_divls` (`GEN_OLD_DIV=1`). A jump table's dispatch stands behind the cases (`GEN_OLD_SWITCH=3`).
+- A table's address is never put into r0 to read `@(r0,index)`: it is added to the index. No case in the whole game (`GEN_OLD_INDEX=3`).
+- Blocks are joined again once jumps to jumps are shortened, so the slot of the next jump is filled (`PEP_OLD_MERGE=1`).
+
+These were found in the game. None makes Sega's library worse; the last two take it from 329 to 333 routines.
+
+## Not solved yet
+Still to do, each seen in one or more routines:
+- 100 routines have the same code and other bytes: a constant elsewhere, or a `bsr` over a routine that isn't right yet (18 in `SND_MAIN` alone)
+- the order of the sides of `+` (`GFS_GetFad`, `STL_FlowIn`, `SPR_2DistSpr`)
+- copying a struct: when it calls `_quick_mvn`, and when `_quick_odd_mvn` or `_quick_evn_mvn` (`gfcd_doSetFiltTsk`, `GFCD_ExecServer`)
+- the branch to a `default` (`SCL_SetPriority`, `SCL_SetShadowBit`, `SCL_SetColOffset`), and what fills the slot of a `bra` (`GFS_Seek`)
+- `cmp/eq #-1` comes earlier, with `bf.s` behind it (`GFS_NwFread`, `GFCF_FlowInBuf`, `gfdma_exec`)
+- a constant in a register that also serves a comparison with 0 (`SCL_AllocColRam`)
+- the order in `SND_ChgPcm` and `SND_CtrlDirMidi`
+- the order of a few instructions where two could come first, and which of two free registers is taken. This is most of what is left in Panzer Dragoon
+
+## How to write C for it
+- `k++; k &= 15;` in two statements; `(k + 1) & 15` gives other code.
+- `if (x) { } else { ... }`, or a jump to the end: hardly ever `return` in the middle of a void routine.
+- A pointer to a global structure in a local (`Queue *q = &queue;`), and locals for what is read more than once.
+- Constants are set before other statements (`n = 128;` first); an assignment stands inside the condition (`if ((v = p->m) != 0) {`).
+- Small wrappers are inlined, and stand as routines of their own as well.
+- Coordinates are arrays of longs, not structures; two chars that belong together are a structure.
+- `x == 0` and `!x` give other code, and so do `while (n--)` and `for (; n--;)`.
+- `do { f(); } while (0);` as the last statement keeps the call from becoming a jump.
+
+These are habits of Panzer Dragoon's programmers. The next game's will be others, but the same differences matter.

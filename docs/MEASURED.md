@@ -1,0 +1,55 @@
+# How near it is
+
+## Hitachi's own 5.x
+Panzer Dragoon (March 1995) contains Sega's library SBL. SBL's source is on the June 1995 disc and its object code is in the game, so the two can be compared without guessing at C.
+Sega's makefiles give the options: `/CP=76 /OP=1 /SP` (SH-2, optimised, for speed).
+
+`GFS_TRN.C`, 41 routines, mean likeness to the game's instructions:
+
+| | `-speed` | `-size` | `-nospeed` |
+|---|---|---|---|
+| 5.0 Release 10 | 0.746 | 0.795 | 0.772 |
+| 5.0 Release 26 | 0.777 | 0.767 | 0.798 |
+| 5.0 Release 31 | 0.774 | 0.768 | 0.798 |
+| 5.1 Release 01 | 0.766 | 0.764 | 0.795 |
+
+Only the smallest routines come out the same. The rest differ in ways the C can't change:
+- the game keeps `bt L / bra D / nop / L:`, 5.x makes it `bf D`
+- other instructions go between the register saves, in another order
+- 5.x keeps values in registers that the game reads again (`mov r4,r14` and `r13 = 0`, against one register)
+- a tested value goes to `r0` in the game, to `r2` or `r3` in 5.x
+
+So a routine can't be proved right with 5.x. SBL's source is the test for any other compiler: the right one gives the GFS
+part of `1ST_READ.PRG`, `0603333C` to about `06039340`, byte for byte: `tools/shctest.py`.
+
+## The rebuilt compiler, rule by rule
+`tools/shcfit.py` compiles every file of SBL's source that has a module in the libraries of the June 1995 disc, 509 routines, with
+the options of Sega's makefiles (`-speed`, `-nospeed`, or neither: `-nospeed` then), and compares each with Sega's. Likeness is
+weighted by length. "Same code": the bytes can still differ, where a literal is as far away as the routines after it are long.
+
+| Settings | Likeness | Same code | Same bytes |
+|---|---|---|---|
+| `ASM_READY_WAVES`, `SWITCH_ARCADE_BRANCH`, `GEN_TST_R0`, `GEN_OLD_RANK` | 0.470 | 45 | 30 |
+| and `ASM_OLD_ISSUE=119` | 0.495 | 62 | 31 |
+| the choice of registers, older jumps, each routine compared at its exact address | 0.593 | 160 | 38 |
+| constants at the entry, one peephole pass less, conversions kept, signed masks | 0.631 | 167 | 39 |
+| and seven of the arcade's rules | 0.641 | 170 | 41 |
+| and `stc`/`ldc` blocks as they are, copies out of r0 | 0.646 | 181 | 41 |
+| and masks in registers, slots not filled from behind the `if`, constants before r0 | 0.653 | 186 | 44 |
+| the same with likeness measured as the longest common subsequence (see below) | 0.672 | 186 | 44 |
+| + extensions kept, values read and stored through r0, bit fields by the library, their constants in registers, `a - b` left first | 0.746 | 206 | 49 |
+| + passes left out, `switch` with its comparisons behind the cases | 0.831 | 231 | - |
+| + `bra` blocks in the scheduler, equal tails, endless loops, multiplication, registers taking turns, values read again | 0.869 | 312 | 57 |
+| + where the constants are written (all of `FIT` in `shcfit.py`) | 0.870 | 323 | 223 |
+| + what the game's own C showed (below) | 0.874 | 333 | 235 |
+
+Part of the third step is better measuring, not a better compiler: literals are now recognised over a whole module.
+
+**5.0 can't match the game with its own settings alone.** But the difference is made of rules that repeat, so the rebuilt compiler is
+being changed into the older one, a rule at a time. Rules of our own are in `shcbuild.py` and off unless asked for.
+
+**Likeness** is 2 x the longest common subsequence of instructions / the length of both. Until December 2026 it was `difflib`'s `ratio()`, which takes
+the longest run first and can halve the score of a routine for one block that moved. It judged two of the rules above wrongly.
+
+## A game
+Panzer Dragoon, 146 routines written in C so far: 114 have the game's code, 52 of them to the byte (December 2026).
