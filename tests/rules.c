@@ -37,3 +37,18 @@ int which(int n)                                                    /* the compa
     }
     return 0;
 }
+
+/* a number first used in an inlined routine is loaded before the whole of it; (x & 15) == 1 compares with an immediate */
+extern struct { short what; char side, volume; } queue[];
+extern short last;
+extern long flag, state;
+extern unsigned char where;
+#pragma inline(put)
+void put(int what)
+{
+    queue[last].what = what;
+    queue[last].side = 0;
+    queue[++last].what = -1;
+}
+void inlined_zero(long *p) { if (flag == 0) { put(3); p[0] = 0; p[1] = 0; } }
+void other_constant(void) { if ((where & 15) == 1) state = 1; }

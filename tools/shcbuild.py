@@ -60,6 +60,10 @@ OLD=[
     if (op == OP_JMP) keep = old & 64;
     else if (last < (old_setting("ASM_OLD_WINDOW") ? old_setting("ASM_OLD_WINDOW") : 32) - 1 && op != OP_BRA && op != OP_BT && op != OP_BF && op != OP_BSR && op != OP_BT_S && op != OP_BF_S && op != OP_BSRF &&
              op != OP_BRAF && op != OP_JSR && op != OP_RTS && op != OP_RTE && op != OP_TRAPA && op != OP_B_ASM && op != OP_C_JMP) keep = old & 32;
+    if (op == OP_SHAL || op == OP_SHAR || op == OP_SHLL || op == OP_SHLR) {
+      int full = old_setting("ASM_OLD_FULL");
+      if (full & 2 && last == 31) keep = 0;
+    }
     if (old & 128) for (k = 0; k <= last; k++) if (g_pipeline_window[k].rec.op == OP_STC || g_pipeline_window[k].rec.op == OP_LDC) keep = 1;
     if (op == OP_BRA && old & 256 || old & 512) keep = 1;
     if (keep) for (k = 0; k < last; k++) add_pipeline_dependency_edge(k, k + 1);
@@ -131,6 +135,19 @@ static void old_templates(void) {
     ('shcmdl','choose_const_dominator',"  dom = (bblock *)use[1];\n","  if (old_setting(\"MDL_OLD_ENTRY\") & 1) return;\n  dom = (bblock *)use[1];\n"),
     ('shcmdl','choose_const_dominator',"    if (lp != (loop *)0x0) {\n","    if (lp != (loop *)0x0) {\n      if (old_setting(\"MDL_OLD_ENTRY\") & 2) return;\n"),
     ('shcmdl','choose_const_dominator',"    *(undefined2 *)((int)reg->chain + 2) = 1;\n","    if (old_setting(\"MDL_OLD_ENTRY\") & 4) {\n      for (use = *(int **)((int)reg->chain + 8); use != (int *)0x0; use = (int *)*use) {\n        bblock *b = (bblock *)use[1];\n        for (; b != dom; b = b->prelst->block) if (b->prelst == 0 || b->prelst->next != 0) return;\n      }\n    }\n    if (old_setting(\"MDL_OLD_ENTRY\") >> 4 && dom->number > old_setting(\"MDL_OLD_ENTRY\") >> 4) return;\n    *(undefined2 *)((int)reg->chain + 2) = 1;\n"),
+    # MDL_OLD_START: it is loaded before the first statement that uses it; if that is in an inlined routine, before the whole of that.
+    # 1: where one block has all the uses; 2: also where a common one of theirs does; 4: at the routine's entry, if the one block isn't the first
+    ('shcmdl','choose_const_dominator',"// entry: ","""/* the first statement of the inlined routine that a use is in, as far as it stands in the same block */
+static il_node *old_start(bblock *b, il_node *use) {
+  il_node *n, *top = (il_node *)0x0; node_list *l;
+  for (n = use; n && n->parent; n = n->parent)
+    if (n->op == IL_BLOCK && n->parent->op == IL_BLOCK) top = n; else if (n->op == IL_BLOCK && n->parent->op != IL_E_BLOCK) break;
+  if (top) for (l = b->ilnode; l; l = l->next) for (n = l->node; n; n = n->parent) if (n == top) return l->node;
+  return use;
+}
+// entry: """),
+    ('shcmdl','choose_const_dominator',"    *(undefined4 *)((int)reg->chain + 0x18) = *(undefined4 *)(*(int *)((int)reg->chain + 8) + 8);\n","    *(undefined4 *)((int)reg->chain + 0x18) = *(undefined4 *)(*(int *)((int)reg->chain + 8) + 8);\n    if (old_setting(\"MDL_OLD_START\") & 1 && *(short *)reg->chain != 4 && *(short *)reg->chain != 1) *(il_node **)((int)reg->chain + 0x18) = old_start((bblock *)last_use[1], *(il_node **)((int)reg->chain + 0x18));\n    if (old_setting(\"MDL_OLD_START\") & 4 && *(short *)reg->chain != 4 && *(short *)reg->chain != 1 && old_start((bblock *)last_use[1], (il_node *)((int *)*(int *)((int)reg->chain + 8))[2]) != (il_node *)((int *)*(int *)((int)reg->chain + 8))[2]) *(undefined2 *)((int)reg->chain + 2) = 0;\n"),
+    ('shcmdl','choose_const_dominator',"        *(int *)((int)cdata + 0x18) = use[2];\n","        *(int *)((int)cdata + 0x18) = use[2];\n        if (old_setting(\"MDL_OLD_START\") & 2 && *(short *)reg->chain != 4 && *(short *)reg->chain != 1) *(il_node **)((int)cdata + 0x18) = old_start(dom, (il_node *)use[2]);\n"),
     # PEP_OLD_EXT, what isn't done: 1: a second extension dropped; 2: an extension before a narrow store dropped; 4: post-increments put off
     ('shcpep','delete_redundant_extensions','\n  \n  blocked = false;\n','\n  \n  if (old_setting("PEP_OLD_EXT") & 1) return 0;\n  blocked = false;\n'),
     ('shcpep','delete_extensions_before_narrow_stores','\n  \n  call_mode = 0;\n','\n  \n  if (old_setting("PEP_OLD_EXT") & 2) return 0;\n  call_mode = 0;\n'),
@@ -165,7 +182,8 @@ static void old_templates(void) {
     ('shcgen','prepare_cast_node','(iVar2 = operand_access_needs_r0(operand,child_node->type), iVar2 != 0)','(iVar2 = old_setting("GEN_OLD_R0") & 16 ? 0 : operand_access_needs_r0(operand,child_node->type), iVar2 != 0)'),
     # MDL_OLD_IMM, `(x & 4) == 4`: 4 is used twice, so it goes to a register. 5.0 takes the 4 of any == for an immediate that costs nothing.
     # 1: with the same constant; 2: with any
-    ('shcmdl','is_immediate_operand','  case IL_EQ:\n  case IL_NE:\n    if ((-0x81 < (int)value) && ((int)value < 0x80)) {\n','  case IL_EQ:\n  case IL_NE:\n    if ((op->op & IL_NON_F8) == IL_EQ && operand_no == 2) {\n      int old = old_setting("MDL_OLD_IMM"); il_node *l = op->child;\n      while (l->op == IL_CAST) l = l->child;\n      if (l->op == IL_B_AND && (old & 2 || old & 1 && (l->child->next->op == IL_CONST ? l->child->next : l->child->next->op == IL_ID ? find_constant_value(l->child->next) : 0) != 0 && (l->child->next->op == IL_CONST ? l->child->next : find_constant_value(l->child->next))->val == (int)value)) return 0;\n    }\n    if ((-0x81 < (int)value) && ((int)value < 0x80)) {\n'),
+    ('shcmdl','is_immediate_operand','// entry: ','static il_node *old_const(il_node *n) {\n  while (n && n->op == IL_CAST) n = n->child;\n  if (n && n->op == IL_ID) n = find_constant_value(n);\n  return n && n->op == IL_CONST ? n : (il_node *)0x0;\n}\n/* is the mask that constant? Asked again when both are names for registers: then what was seen the first time counts */\nstatic int old_same(il_node *op, il_node *mask, uint value) {\n  il_node *c = old_const(mask->child->next);\n  if (!c) c = old_const(mask->child);\n  if (c) op->unknown_0e[0] = c->val == (int)value ? 1 : 2;\n  return op->unknown_0e[0] != 2;\n}\n// entry: '),
+    ('shcmdl','is_immediate_operand','  case IL_EQ:\n  case IL_NE:\n    if ((-0x81 < (int)value) && ((int)value < 0x80)) {\n','  case IL_EQ:\n  case IL_NE:\n    if ((op->op & IL_NON_F8) == IL_EQ && operand_no == 2) {\n      int old = old_setting("MDL_OLD_IMM"); il_node *l = op->child;\n      while (l->op == IL_CAST) l = l->child;\n      if (l->op == IL_B_AND && (old & 2 || old & 1 && old_same(op, l, value))) return 0;\n    }\n    if ((-0x81 < (int)value) && ((int)value < 0x80)) {\n'),
     # PEP_OLD_SLOT, what isn't put behind a bt or bf from where the two ways meet: 1: anything; 2: with an else
     ('shcpep','fill_cond_branch_slot_from_target','  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_delaymov_start','  { int old = old_setting("PEP_OLD_SLOT"); if (old == 1) return 0; }\n  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_delaymov_start'),
     ('shcpep','fill_cond_branch_slot_from_target','  if ((((fall_block != (code_node *)0x0) && (fall_block->labno == 0)) &&','  if (old_setting("PEP_OLD_SLOT") == 2 && fall_block != (code_node *)0x0 && fall_block->target_labno != 0) return 0;\n  if ((((fall_block != (code_node *)0x0) && (fall_block->labno == 0)) &&'),
@@ -590,13 +608,14 @@ uint __cdecl decide_literal_pool_placement(psd *rec,FILE *lit_out)
   }
 """),
     # ASM_OLD_FULL=1: where the scheduler's 32 entries (the routine's label is one) end in the middle of a block, the last one stays last
+    # &2: they are only scheduled at all if that one is a shift (one routine of the game); otherwise ASM_OLD_WINDOW=33 leaves them in their order
     ("shcasm", "mark_pipeline_tail_barrier",
      """  last_index = (short)g_pipeline_window_last_index;
 """,
      """  last_index = (short)g_pipeline_window_last_index;
   if (old_setting("ASM_OLD_FULL") && last_index == 31) {
-    g_pipeline_window[31].setreg[0] = g_pipeline_window[31].setreg[1] = 0xffffffff;
-    g_pipeline_window[31].flags |= 0x4000;
+    g_pipeline_window[last_index].setreg[0] = g_pipeline_window[last_index].setreg[1] = 0xffffffff;
+    g_pipeline_window[last_index].flags |= 0x4000;
   }
 """),
 ]

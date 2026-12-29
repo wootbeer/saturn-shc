@@ -17,7 +17,7 @@ A rule that helps one routine and harms two is the wrong rule: the cause is else
 
 ## The rules
 From Sega's library:
-- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=2550`, `ASM_OLD_WINDOW=31`). `shcfit.py order` takes the blocks that have the same instructions as
+- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=2550`, `ASM_OLD_WINDOW=33`). `shcfit.py order` takes the blocks that have the same instructions as
   Sega's: 1274 of 1367 are in the same order. Those looked at come to the scheduler in another order. The rules:
   - at an address divisible by 4 anything may come, at the others no access to memory; so a routine must be compared where the
     library has it, modulo 4. 5.0 wants an access to memory at the first
@@ -44,12 +44,15 @@ From Sega's library:
 - **The slot of `rts`** is filled over `add #4,r15` too (`PEP_OLD_LEAVE=1`). To 5.0 freeing the frame touches all memory.
 - **Constants kept in a register** (`MDL_OLD_ENTRY=4`) are loaded at the routine's entry, unless one block outside loops has all the uses, or each use
   is reached from their common block with no other way into it. 5.0 looks for the best place, such as the front of a loop.
+- Such a number (not an address) whose first use is in an inlined routine is loaded before the whole of that routine, and where one block other than
+  the first has all its uses, at the entry (`MDL_OLD_START=7`). From five routines of the game; the library has no case.
 - **Conversions** (`MDL_OLD_CAST=64`): an operation on chars and shorts is done in 32 bits with its `extu` and `exts`; 5.0 makes it
   narrower. `x op= y` is made narrower by both.
 - `x &= ~0x26` with a 16-bit x is `mov #-39`, 5.0 loads H'0000FFD9 (`MDL_OLD_MASK=3`).
-- **Masks** (`MDL_OLD_IMM=2`, with the 4 above 6): in `(x & 4) == 4` the 4 is used twice and gets a register (`mov #4,r7 / and r7,r3 / cmp/eq r7,r3`). 5.0
+- **Masks** (`MDL_OLD_IMM=1`, with the 4 above 5): in `(x & 4) == 4` the 4 is used twice and gets a register (`mov #4,r7 / and r7,r3 / cmp/eq r7,r3`). 5.0
   takes the second one for an immediate that costs nothing (`and #4,r0 / cmp/eq #4,r0`). The game has 30 of the first kind and 3 of
-  the second, as the atolm project (Panzer Dragoon Saga) counted before us. DMA: 0.733 to 0.881 with this rule alone.
+  the second, as the atolm project (Panzer Dragoon Saga) counted before us. DMA: 0.733 to 0.881 with this rule alone. Only the same constant counts:
+  `(x & 15) == 1` compares with an immediate (four routines of the game, and `GFS_Fread` goes from 0.91 to 0.98).
 - **Slots** (`PEP_OLD_SLOT=1`): nothing from behind the `if` is put into the slot of its `bt.s` or `bf.s`.
 - `x &= c` and `x |= c` on a field out of reach load the constant first and then the r0 of `@(r0,rN)` (`PEP_OLD_CONST=3`): 27 of 28 in
   Sega's libraries.
@@ -81,7 +84,7 @@ From Panzer Dragoon itself, tried on the library after that:
 - It isn't quite the compiler of Sega's library: `*p++ = x` steps p before it stores, and `while (n--)` tests a copy (32 times in the game, the
   other form never; the library is the other way round). the profile `panzer` has this difference (`PEP_OLD_EXT=68`).
 - Two shifts don't wait for each other, though both set the T bit (`ASM_OLD_SHIFTS=1`).
-- Where the scheduler's 32 entries end in the middle of a block, they are scheduled all the same, and the last one stays last (`ASM_OLD_FULL=1`).
+- Where the scheduler's 32 entries are full in the middle of a block, they stay in their order, like a block without a branch (`ASM_OLD_WINDOW=33`; the library agrees: likeness 0.8737 to 0.8776). One routine, whose 32nd is a shift, is scheduled all the same, and the last one stays last (`ASM_OLD_FULL=3`).
 - A scratch register that holds what was just saved on the stack is not as good as an empty one (`GEN_OLD_RANK=217`). The library agrees.
 - What is read by `*p++` and stored at once goes through r1; a load from the stack doesn't keep its register in use (`PEP_OLD_COPY=3`).
 - Signed `/ 2` is done in place, `/ 4` and up call `_divls` (`GEN_OLD_DIV=1`). A jump table's dispatch stands behind the cases (`GEN_OLD_SWITCH=3`).

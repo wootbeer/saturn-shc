@@ -41,7 +41,7 @@ weighted by length. "Same code": the bytes can still differ, where a literal is 
 | + passes left out, `switch` with its comparisons behind the cases | 0.831 | 231 | - |
 | + `bra` blocks in the scheduler, equal tails, endless loops, multiplication, registers taking turns, values read again | 0.869 | 312 | 57 |
 | + where the constants are written (all of `FIT` in `shcfit.py`) | 0.870 | 323 | 223 |
-| + what the game's own C showed (below) | 0.874 | 333 | 235 |
+| + what the game's own C showed (below) | 0.878 | 333 | 235 |
 
 Part of the third step is better measuring, not a better compiler: literals are now recognised over a whole module.
 
