@@ -36,6 +36,12 @@ OLD=[
     # 512: all do
     ('shcgen','rank_register_choice',"if (g_last_chosen_reg == reg_id) {","if (g_last_chosen_reg == reg_id && !(old_setting(\"GEN_OLD_RANK\") & 4)) {"),
     ('shcgen','rank_register_choice',"((bit & (int)g_avoid_reg_mask) != 0)) {","((bit & (int)g_avoid_reg_mask) != 0) && !(old_setting(\"GEN_OLD_RANK\") & 8)) {"),
+    # GEN_OLD_RANK 256: what is stored to memory comes after the register its address was in, for the value on its way there; 512: any value
+    ('shcgen','rank_register_choice',"!(old_setting(\"GEN_OLD_RANK\") & 8)) {","!(old_setting(\"GEN_OLD_RANK\") & 8) || contents != g_fpr_contents && (bit & old_avoid)) {"),
+    ('shcgen','rank_register_choice',"// entry: ","unsigned old_avoid;\n// entry: "),
+    ('shcgen','assign_template_slot_registers',"// entry: ","extern unsigned old_avoid;\nstatic unsigned old_source(gen_node *n) {\n  gen_node *r; int k;\n  if (n == 0 || n->op != IL_ASSIGN && !(old_setting(\"GEN_OLD_RANK\") & 512) || !(r = n->child) || !(r = r->next)) return 0;\n  k = r->desc->value.type & 0x1f;\n  return k != 1 && k != 7 && k != 0xd && k ? ea_register_mask(&r->desc->value) & 0xe : 0;\n}\n// entry: "),
+    ('shcgen','assign_template_slot_registers',"            (*(unsigned short *)((char *)&local_2c + 0)) =\n                 choose_general_register(","            old_avoid = old_setting(\"GEN_OLD_RANK\") & 768 ? old_source(node) : 0;\n            (*(unsigned short *)((char *)&local_2c + 0)) =\n                 choose_general_register("),
+    ('shcgen','assign_template_slot_registers',"            if (gen_last_idx_keep(node,","            old_avoid = 0;\n            if (gen_last_idx_keep(node,"),
     ('shcasm','can_schedule_pipeline_entry_now',"""  uint uVar1;
   
 ""","""  uint uVar1;
@@ -74,7 +80,7 @@ OLD=[
 ""","""    g_pipeline_window[last_index].flags = g_pipeline_window[last_index].flags | 0x4000;
     if ((old_setting("ASM_OLD_ISSUE") & 4) && (last_op == OP_BT || last_op == OP_BF || last_op == OP_BT_S || last_op == OP_BF_S)) {
       psd_op cmp = g_pipeline_window[last_index - 1].rec.op;
-      if (cmp == OP_TST || (OP_CMP_EQ <= cmp && cmp <= OP_CMP_STR)) {
+      if (cmp == OP_TST || (OP_CMP_EQ <= cmp && cmp <= OP_CMP_STR) || cmp == OP_DT && (old_setting("ASM_OLD_ISSUE") & 131072)) {
         g_pipeline_window[last_index - 1].setreg[0] = 0xffffffff;
         g_pipeline_window[last_index - 1].setreg[1] = 0xffffffff;
         g_pipeline_window[last_index - 1].flags = g_pipeline_window[last_index - 1].flags | 0x4000;
@@ -136,7 +142,7 @@ static void old_templates(void) {
     ('shcmdl','choose_const_dominator',"    if (lp != (loop *)0x0) {\n","    if (lp != (loop *)0x0) {\n      if (old_setting(\"MDL_OLD_ENTRY\") & 2) return;\n"),
     ('shcmdl','choose_const_dominator',"    *(undefined2 *)((int)reg->chain + 2) = 1;\n","    if (old_setting(\"MDL_OLD_ENTRY\") & 4) {\n      for (use = *(int **)((int)reg->chain + 8); use != (int *)0x0; use = (int *)*use) {\n        bblock *b = (bblock *)use[1];\n        for (; b != dom; b = b->prelst->block) if (b->prelst == 0 || b->prelst->next != 0) return;\n      }\n    }\n    if (old_setting(\"MDL_OLD_ENTRY\") >> 4 && dom->number > old_setting(\"MDL_OLD_ENTRY\") >> 4) return;\n    *(undefined2 *)((int)reg->chain + 2) = 1;\n"),
     # MDL_OLD_START: it is loaded before the first statement that uses it; if that is in an inlined routine, before the whole of that.
-    # 1: where one block has all the uses; 2: also where a common one of theirs does; 4: at the routine's entry, if the one block isn't the first
+    # 1: where one block has all the uses; 2: also where a common one of theirs does; 4: at the routine's entry, if there is a choice on the way to the one block
     ('shcmdl','choose_const_dominator',"// entry: ","""/* the first statement of the inlined routine that a use is in, as far as it stands in the same block */
 static il_node *old_start(bblock *b, il_node *use) {
   il_node *n, *top = (il_node *)0x0; node_list *l;
@@ -145,8 +151,13 @@ static il_node *old_start(bblock *b, il_node *use) {
   if (top) for (l = b->ilnode; l; l = l->next) for (n = l->node; n; n = n->parent) if (n == top) return l->node;
   return use;
 }
+/* is the block the start of the routine, with no choice on the way to it? */
+static int always_first(bblock *b) {
+  while (b->prelst) { if (b->prelst->next) return 0; b = b->prelst->block; if (b->suclst && b->suclst->next) return 0; }
+  return 1;
+}
 // entry: """),
-    ('shcmdl','choose_const_dominator',"    *(undefined4 *)((int)reg->chain + 0x18) = *(undefined4 *)(*(int *)((int)reg->chain + 8) + 8);\n","    *(undefined4 *)((int)reg->chain + 0x18) = *(undefined4 *)(*(int *)((int)reg->chain + 8) + 8);\n    if (old_setting(\"MDL_OLD_START\") & 1 && *(short *)reg->chain != 4 && *(short *)reg->chain != 1) *(il_node **)((int)reg->chain + 0x18) = old_start((bblock *)last_use[1], *(il_node **)((int)reg->chain + 0x18));\n    if (old_setting(\"MDL_OLD_START\") & 4 && *(short *)reg->chain != 4 && *(short *)reg->chain != 1 && old_start((bblock *)last_use[1], (il_node *)((int *)*(int *)((int)reg->chain + 8))[2]) != (il_node *)((int *)*(int *)((int)reg->chain + 8))[2]) *(undefined2 *)((int)reg->chain + 2) = 0;\n"),
+    ('shcmdl','choose_const_dominator',"    *(undefined4 *)((int)reg->chain + 0x18) = *(undefined4 *)(*(int *)((int)reg->chain + 8) + 8);\n","    *(undefined4 *)((int)reg->chain + 0x18) = *(undefined4 *)(*(int *)((int)reg->chain + 8) + 8);\n    if (old_setting(\"MDL_OLD_START\") & 1 && *(short *)reg->chain != 4 && *(short *)reg->chain != 1) *(il_node **)((int)reg->chain + 0x18) = old_start((bblock *)last_use[1], *(il_node **)((int)reg->chain + 0x18));\n    if (old_setting(\"MDL_OLD_START\") & 4 && !always_first((bblock *)last_use[1]) && *(short *)reg->chain != 4 && *(short *)reg->chain != 1 && old_start((bblock *)last_use[1], (il_node *)((int *)*(int *)((int)reg->chain + 8))[2]) != (il_node *)((int *)*(int *)((int)reg->chain + 8))[2]) *(undefined2 *)((int)reg->chain + 2) = 0;\n"),
     ('shcmdl','choose_const_dominator',"        *(int *)((int)cdata + 0x18) = use[2];\n","        *(int *)((int)cdata + 0x18) = use[2];\n        if (old_setting(\"MDL_OLD_START\") & 2 && *(short *)reg->chain != 4 && *(short *)reg->chain != 1) *(il_node **)((int)cdata + 0x18) = old_start(dom, (il_node *)use[2]);\n"),
     # PEP_OLD_EXT, what isn't done: 1: a second extension dropped; 2: an extension before a narrow store dropped; 4: post-increments put off
     ('shcpep','delete_redundant_extensions','\n  \n  blocked = false;\n','\n  \n  if (old_setting("PEP_OLD_EXT") & 1) return 0;\n  blocked = false;\n'),
@@ -198,8 +209,9 @@ static il_node *old_start(bblock *b, il_node *use) {
     ('shcgen','prepare_cast_node',"      if (node->desc->usage != '\\x01') {\n        return;\n",'      if (node->desc->usage != \'\\x01\' || (old_setting("GEN_OLD_EXT") & 2)) {\n        return;\n'),
     ('shcgen','prepare_cast_node',"  if (((usage != '\\0') && ((node->type & 0xe0) != 0x20)) &&\n",'  if (((usage != \'\\0\') && ((node->type & 0xe0) != 0x20)) && !(old_setting("GEN_OLD_EXT") & 4) &&\n'),
     ('shcgen','prepare_cast_node','      flags_p = &node->desc->flags7;\n      *flags_p = *flags_p | 2;\n    }\n','      flags_p = &node->desc->flags7;\n      if (!(old_setting("GEN_OLD_EXT") & 8)) *flags_p = *flags_p | 2;\n    }\n'),
-    # 8: before the value of *p++ gets a register, one is taken that a copy of p was in; 16: for *--p too
-    ('shcgen','prepare_dereference_node',"    else {\n      fill_ea(&node->desc->value,'\\x04',cVar6,-1,'\\0',0,(label_ref *)0x0);\n    }\n",'    else {\n      fill_ea(&node->desc->value,\'\\x04\',cVar6,-1,\'\\0\',0,(label_ref *)0x0);\n    }\n    if (old_setting("GEN_OLD_PICK") & 8 && child->op == IL_POI || old_setting("GEN_OLD_PICK") & 16 && child->op == IL_PRD) {\n      choose_general_register(node->desc->busy_regs | child->desc->busy_regs | 1 << cVar6,0,\'\\0\');\n    }\n'),
+    # 8: before the value of *p++ gets a register, one is taken that a copy of p was in; 16: for *--p too; that one is as good as any for the next
+    # value: 512: if this one is put into a variable and tested; 1024: if it is only tested
+    ('shcgen','prepare_dereference_node',"    else {\n      fill_ea(&node->desc->value,'\\x04',cVar6,-1,'\\0',0,(label_ref *)0x0);\n    }\n",'    else {\n      fill_ea(&node->desc->value,\'\\x04\',cVar6,-1,\'\\0\',0,(label_ref *)0x0);\n    }\n    if (old_setting("GEN_OLD_PICK") & 8 && child->op == IL_POI || old_setting("GEN_OLD_PICK") & 16 && child->op == IL_PRD) {\n      gen_node *up = node->parent;\n      choose_general_register(node->desc->busy_regs | child->desc->busy_regs | 1 << cVar6,0,\'\\0\');\n      while (up != 0 && up->op == IL_CAST) up = up->parent;\n      if (old_setting("GEN_OLD_PICK") & 512 && (up == 0 || up->op == IL_ASSIGN && up->child != 0 && up->child->op == IL_ID && up->desc->usage)) g_last_chosen_reg = -1;\n      if (old_setting("GEN_OLD_PICK") & 1024 && up != 0 && up->op != IL_ASSIGN && !(up->child != 0 && up->child->next != 0 && up->child->next->op != IL_CONST)) g_last_chosen_reg = -1;\n    }\n'),
     # 32: a value isn't made in r0 because it will be stored to @(d,rN); 64: nor kept out of it because it was loaded from there
     ('shcgen','generate_assign_node','  if (needs_r0 != 0) {\n    right->desc->pref_regs = 1;\n','  if (needs_r0 != 0 && !(old_setting("GEN_OLD_R0") & 32)) {\n    right->desc->pref_regs = 1;\n'),
     ('shcgen','generate_operator_by_template','        iVar5 = operand_access_needs_r0(opnd_ea,left_opnd->type);\n        if (iVar5 != 0) {\n','        iVar5 = operand_access_needs_r0(opnd_ea,left_opnd->type);\n        if (iVar5 != 0 && !(old_setting("GEN_OLD_R0") & 64)) {\n'),

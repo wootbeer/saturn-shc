@@ -52,3 +52,29 @@ void put(int what)
 }
 void inlined_zero(long *p) { if (flag == 0) { put(3); p[0] = 0; p[1] = 0; } }
 void other_constant(void) { if ((where & 15) == 1) state = 1; }
+
+/* what is only stored doesn't go through the register that its address was in */
+void copy_third(long **a, long *to) { *to = (*a)[2]; }
+/* dt stands before its branch; the value of *p++ that is only tested goes to r3 */
+void copy_sixteen(long *from, long *to)
+{
+    int n = 16;
+
+    do {
+        *to = *from;
+        to++;
+        from++;
+    } while (--n);
+}
+int length(char *s)
+{
+    int n = 0;
+
+    while (*s++ != 0) n++;
+    return n;
+}
+/* a pointer stepped back isn't joined with the store after it */
+extern struct { char *to; long count; } out;
+void put_char(char c) { *out.to++ = c; out.count++; }
+/* one block has both zeros, and every way leads there: no reason to load them at the entry */
+void clear_two(long *p, long n) { p[0] = n; put(5); p[1] = 0; p[2] = 0; }

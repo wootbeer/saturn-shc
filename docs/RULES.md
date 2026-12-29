@@ -17,19 +17,19 @@ A rule that helps one routine and harms two is the wrong rule: the cause is else
 
 ## The rules
 From Sega's library:
-- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=2550`, `ASM_OLD_WINDOW=33`). `shcfit.py order` takes the blocks that have the same instructions as
+- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=133622`, `ASM_OLD_WINDOW=33`). `shcfit.py order` takes the blocks that have the same instructions as
   Sega's: 1274 of 1367 are in the same order. Those looked at come to the scheduler in another order. The rules:
   - at an address divisible by 4 anything may come, at the others no access to memory; so a routine must be compared where the
     library has it, modulo 4. 5.0 wants an access to memory at the first
   - what an instruction sets free waits for the next round
   - a load from the literal pool is an access to memory and stays behind a store. 5.0 has an exception for it
-  - the comparison before `bt` or `bf` stays last
+  - the comparison before `bt` or `bf` stays last, and so does `dt` (131072 of `ASM_OLD_ISSUE`): 17 of 17 in the game's C
   - a block that runs into a label, or ends in `jmp` or `bra`, is left as it is
   - it sees 31 instructions at once, 5.0 sees 32
   - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
     constants before it went
   - so is a block with `stc` or `ldc` in it, as `set_imask` makes (10 more routines, none worse)
-- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=217`, `GEN_OLD_LEFT=95`, `GEN_OLD_PICK=31`): a tested value goes to r0; a scratch
+- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=473`, `GEN_OLD_LEFT=95`, `GEN_OLD_PICK=1695`): a tested value goes to r0; a scratch
   register that holds a known value is as good as an empty one; the left side of `a > b`, `a + b` and `a - b` gets its register first; `*p` of
   a pointer variable is loaded into the register that held the address; the address of a call goes to r3 each time. The registers wanted for a value take turns as the others do, whatever they still hold
   (`GEN_OLD_RANK` 16 and 64). The spare register of a jump is picked as if none had been chosen before it (`GEN_OLD_JUMPREG=24320`).
@@ -44,8 +44,8 @@ From Sega's library:
 - **The slot of `rts`** is filled over `add #4,r15` too (`PEP_OLD_LEAVE=1`). To 5.0 freeing the frame touches all memory.
 - **Constants kept in a register** (`MDL_OLD_ENTRY=4`) are loaded at the routine's entry, unless one block outside loops has all the uses, or each use
   is reached from their common block with no other way into it. 5.0 looks for the best place, such as the front of a loop.
-- Such a number (not an address) whose first use is in an inlined routine is loaded before the whole of that routine, and where one block other than
-  the first has all its uses, at the entry (`MDL_OLD_START=7`). From five routines of the game; the library has no case.
+- Such a number (not an address) whose first use is in an inlined routine is loaded before the whole of that routine, and where one block has
+  all its uses and there was a choice of ways to get there, at the entry (`MDL_OLD_START=7`). From five routines of the game; the library has no case.
 - **Conversions** (`MDL_OLD_CAST=64`): an operation on chars and shorts is done in 32 bits with its `extu` and `exts`; 5.0 makes it
   narrower. `x op= y` is made narrower by both.
 - `x &= ~0x26` with a 16-bit x is `mov #-39`, 5.0 loads H'0000FFD9 (`MDL_OLD_MASK=3`).
@@ -76,7 +76,7 @@ From Sega's library:
   is compared into r0 (`PEP_SKIP=12`; the second makes little difference, so it is less sure).
 - `ASM_SPECREG=1` isn't a difference of the old compiler but the way around a bug in 5.0 Release 26, Hitachi's own program included: it
   can read the result of a multiplication (`sts macl,r0`) before the `mul.l`. The game never does.
-- Of the arcade's rules: `MDL_LOOP_INV=3`, `GEN_MEM_INDEX=1`, `MDL_ARG_CONST=3`, `PEP_AUTOINC=1`, `GEN_R0VAR=1`, `MDL_TEST_REPLACE=1`, `MDL_MASK_AND=1`.
+- Of the arcade's rules: `MDL_LOOP_INV=3`, `GEN_MEM_INDEX=1`, `MDL_ARG_CONST=3`, `PEP_AUTOINC=3`, `GEN_R0VAR=1`, `MDL_TEST_REPLACE=1`, `MDL_MASK_AND=1`.
   Together they give 0.010; the last four little each, so they are less sure.
 
 From Panzer Dragoon itself, tried on the library after that:
@@ -90,8 +90,13 @@ From Panzer Dragoon itself, tried on the library after that:
 - Signed `/ 2` is done in place, `/ 4` and up call `_divls` (`GEN_OLD_DIV=1`). A jump table's dispatch stands behind the cases (`GEN_OLD_SWITCH=3`).
 - A table's address is never put into r0 to read `@(r0,index)`: it is added to the index. No case in the whole game (`GEN_OLD_INDEX=3`).
 - Blocks are joined again once jumps to jumps are shortened, so the slot of the next jump is filled (`PEP_OLD_MERGE=1`).
+- A value on its way from memory to memory doesn't go through the register its address was in (`GEN_OLD_RANK` 256). In the game about 160 against 7;
+  a value that is used for something else does go there.
+- `*p++` is loaded through a copy of p that is taken away later, so it still counts when the next register is picked, unless the value is only tested
+  (`GEN_OLD_PICK` 8, 512 and 1024): `mov.b @r7+,r3 / tst r3,r3`.
+- `add #-1,r2 / mov.b r1,@r2` isn't joined into `mov.b r1,@-r2`: 13 of 13 in the game (`PEP_AUTOINC` 2).
 
-These were found in the game. None makes Sega's library worse; the last two take it from 329 to 333 routines.
+These were found in the game. None makes Sega's library worse; the rules for tables and for joined blocks take it from 329 to 333 routines.
 
 ## Not solved yet
 Still to do, each seen in one or more routines:
