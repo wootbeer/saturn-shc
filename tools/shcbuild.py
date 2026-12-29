@@ -528,9 +528,9 @@ choose_move_entry_register
      """    if ((reg < 4) && (((contents""",
      """    if ((reg < 4) && !(old_setting("GEN_OLD_RANK") & 64) && (((contents"""),
     # GEN_OLD_TABLE: a scratch register that a table's address was added from isn't chosen again before the call, if another will do;
-    # 1: for the address of the routine to call; 2: for anything else
+    # 1: for the address of the routine to call; 2: for anything else, as long as r2 will do
     ('shcgen','rank_register_choice','// entry: ','int old_tables, old_callee;\n// entry: '),
-    ('shcgen','rank_register_choice',"  if ((reg == 1) && (old_setting(\"GEN_OLD_RANK\") & 2)) {\n","  if (contents != g_fpr_contents && (bit & old_tables) && (old_setting(\"GEN_OLD_TABLE\") & (old_callee ? 1 : 2))) return 5;\n  if ((reg == 1) && (old_setting(\"GEN_OLD_RANK\") & 2)) {\n"),
+    ('shcgen','rank_register_choice',"  if ((reg == 1) && (old_setting(\"GEN_OLD_RANK\") & 2)) {\n","  if (contents != g_fpr_contents && (bit & old_tables) && (old_setting(\"GEN_OLD_TABLE\") & (old_callee ? 1 : 2)) && (old_callee || !(old_avoid & 4))) return 5;\n  if ((reg == 1) && (old_setting(\"GEN_OLD_RANK\") & 2)) {\n"),
     ('shcgen','choose_call_registers','// entry: ','extern int old_callee;\n// entry: '),
     ('shcgen','choose_call_registers',"g_last_chosen_reg = -1;\n    reg = choose_general_register(1,0,'\\0');","g_last_chosen_reg = -1;\n    old_callee = 1; reg = choose_general_register(1,0,'\\0'); old_callee = 0;"),
     ('shcgen','generate_statement_expression','// entry: ','extern int old_tables;\n// entry: '),

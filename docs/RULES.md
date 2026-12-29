@@ -35,6 +35,7 @@ From Sega's library:
   (`GEN_OLD_RANK` 16 and 64). The spare register of a jump is picked as if none had been chosen before it (`GEN_OLD_JUMPREG=24320`).
 - **After `table[i]`** the register that held the table's address isn't chosen again before the next call, if another will do (`GEN_OLD_TABLE=3`):
   `mov.l =table,r3 / ... / add r3,r4 / jsr @r2`. 24 of 24 in the game. An address that came from memory doesn't count: `r3` again, 49 of 49.
+  For anything but the call's address it only gives way to `r2`: if that is no good either, the table's register is taken before `r1`.
 - **Copying a struct** calls `_quick_mvn` or `_slow_mvn`, whatever its length. There is no `_quick_odd_mvn` or `_quick_evn_mvn` yet (`GEN_OLD_COPY=3`).
 - **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=165`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
   that return. A branch that leaves a loop through its `break` isn't shortened, nor one to a written `break` at the end of a `switch` (`PEP_OLD_THREAD=7`), and there is no jump to an empty `default`.
