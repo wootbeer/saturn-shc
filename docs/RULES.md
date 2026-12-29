@@ -51,6 +51,7 @@ From Sega's library:
   is reached from their common block with no other way into it. 5.0 looks for the best place, such as the front of a loop.
 - Such a number (not an address) whose first use is in an inlined routine is loaded before the whole of that routine, and where one block has
   all its uses and there was a choice of ways to get there, at the entry (`MDL_OLD_START=7`). From five routines of the game; the library has no case.
+  A block in braces, such as a macro's, isn't an inlined routine and doesn't count.
 - **Conversions** (`MDL_OLD_CAST=64`): an operation on chars and shorts is done in 32 bits with its `extu` and `exts`; 5.0 makes it
   narrower. `x op= y` is made narrower by both.
 - `x &= ~0x26` with a 16-bit x is `mov #-39`, 5.0 loads H'0000FFD9 (`MDL_OLD_MASK` 1 and 2 of 15).
@@ -65,10 +66,19 @@ From Sega's library:
   Sega's libraries.
 - **Whole passes are missing**: nothing computed in one block is used in another (`MDL_OLD_GCSE=15`), and a loop that runs once stays a loop
   (`MDL_NO=64`).
-- **Loops**: `table[i]` is computed afresh each time, `i << 2` is stepped, `i * 4` isn't (`MDL_OLD_IV=39`). `for(;;)` and `while(1)` have no jump to a
+- **A big routine isn't optimised at all**: the compiler gives up at a number of uses of common expressions. 5.0's limit is 512, the old one is
+  below about 400. We take 256, but 64 and 128 fit the game as well (`MDL_USES=256`; `MDL_LEAVES` is the one for different expressions, 2048 in both as far as we know). So a long routine
+  that reloads everything for each statement needs no other explanation: DragonRay went from 0.26 to 0.73 with this alone.
+- **Loops**: `table[i]` is computed afresh each time, `i << 2` is stepped, `i * 4` isn't (`MDL_OLD_IV=167`). `for(;;)` and `while(1)` have no jump to a
   test (`MDL_OLD_ENDLESS=1`).
 - **Loops that count down** (`MDL_OLD_IV` 32, `MDL_IV_TEMP=101`, `MDL_OLD_DOWN=1`): where two arrays share the index `i << 1`, that is stepped too. With
   `i >= 0` against a constant, and two rounds written out, the test stays at the end and a `bra` leads to it. From 15 routines of the game.
+- **Which loops are turned round** (`MDL_OLD_TURN=130`): the test goes to the end, and once more to the front, only in a loop of at most that size.
+- **A variable's address in a loop** (`MDL_OLD_ADDR=1`): in `p = &v` it is taken once, in front of the loop. Only the game's code has this, the
+  library has the opposite, so it is in the profile `panzer`.
+- **`x > -1`** becomes `x >= 0`, and that 0 is a constant like any other (`MDL_OLD_GT=1`): where a register holds 0 it is `cmp/ge r12,r3`. A written
+  `x >= 0` is always `cmp/pz`. So the two can be told apart in the code. From the game's weapons, in every program that has them.
+- **After a `? :` or an `if`**, what the condition left in the scratch registers isn't used again by the second value (`GEN_OLD_SPLIT=1`).
 - **`switch`** (`GEN_OLD_SWITCH=1`): the comparisons stand behind the cases, with a jump to them in front.
 - `x * 10` is `(x << 1) + (x << 3)`, 5.0 has `(x + (x << 2)) << 1` (`GEN_OLD_MUL=1`).
 - **Variables in memory** are read again more often: at the last use, into another register (`GEN_OLD_RELOAD=1`), and as the value of an

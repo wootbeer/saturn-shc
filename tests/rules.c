@@ -96,3 +96,5 @@ extern long done;
 void last_breaks(Beast *b) { switch (b->m) { case 0: done = 1; break; case 1: break; } done = 2; }
 /* a mask stays a mask */
 unsigned long low_half(unsigned long *p) { *p &= 0xffff; return p[1] & 0xffff; }
+/* x > -1 is x >= 0 with a constant 0, which may be in a register; x >= 0 is cmp/pz */
+void from_nought(long *p, long n) { p[0] = 0; other(n); p[1] = 0; if (p[2] > -1) other(0); if (p[3] >= 0) other(1); p[4] = 0; }
