@@ -228,6 +228,10 @@ static int always_first(bblock *b) {
     # 32: a value isn't made in r0 because it will be stored to @(d,rN); 64: nor kept out of it because it was loaded from there
     ('shcgen','generate_assign_node','  if (needs_r0 != 0) {\n    right->desc->pref_regs = 1;\n','  if (needs_r0 != 0 && !(old_setting("GEN_OLD_R0") & 32)) {\n    right->desc->pref_regs = 1;\n'),
     ('shcgen','generate_operator_by_template','        iVar5 = operand_access_needs_r0(opnd_ea,left_opnd->type);\n        if (iVar5 != 0) {\n','        iVar5 = operand_access_needs_r0(opnd_ea,left_opnd->type);\n        if (iVar5 != 0 && !(old_setting("GEN_OLD_R0") & 64)) {\n'),
+    # 2048: x |= n, x &= n, x ^= n start the choice of registers afresh, if x is reached by a pointer that is in memory itself: *t->p |= n
+    ('shcgen','generate_statement_expression',"  initialize_node_descriptor_and_operand_slots(stmt);\n","""  initialize_node_descriptor_and_operand_slots(stmt);
+  if (old_setting("GEN_OLD_PICK") & 2048 && (stmt->op == IL_A_AND || stmt->op == IL_A_XOR || stmt->op == IL_A_OR) && stmt->child->op == IL_ASTER && (stmt->child->child->op == IL_QUALIFY || stmt->child->child->op == IL_ASTER)) g_last_chosen_reg = -1;
+"""),
     # GEN_OLD_BITS: a bit field is written by calling the library (_bfslu): 1: one in 32 bits; 2: any
     ('shcgen','select_bit_field_assign_template','LAB_00430d66:\n  if (!found) {\n','LAB_00430d66:\n  if (old_setting("GEN_OLD_BITS") & 2 || old_setting("GEN_OLD_BITS") & 1 && ((node->type & 0xf8) == 0x10 || (node->type & 0xf8) == 0x18)) found = false;\n  if (!found) {\n'),
     # PEP_OLD_EXT, done once more when all of a block is there (5.0 does it before the block's last 15 records are joined to it):
@@ -487,7 +491,8 @@ static int always_first(bblock *b) {
      """       (((parent_op != IL_ASSIGN && !(old_setting("GEN_OLD_MEMBER") && (parent_op == IL_A_OR || parent_op == IL_A_XOR || parent_op == IL_A_AND) &&
          node->next && node->next->op == IL_CONST && node->next->val >= 0 && node->next->val < 256) && (("""),
     # GEN_OLD_CHAIN: f((v = p->m)->a, v) with v in memory: the value isn't computed in the register where it's wanted
-    # but in a scratch one, stored, and copied. 1: decided after the right side, 2: before it; 4: also in v = p->m = value
+    # but in a scratch one, stored, and copied. 1: decided after the right side, 2: before it; 4: also in v = p->m = value;
+    # 8: f(v = p->m, v) too: it is loaded into a scratch register, stored, and copied to that of the argument
     ("shcgen", "generate_assign_node",
      """  saved_var_gpr_mask = g_var_gpr_mask;
   left_reg_handed_over = false;""",
@@ -502,7 +507,13 @@ static int always_first(bblock *b) {
 """,
      """  g_var_gpr_mask = saved_var_gpr_mask;
   OLD_CHAIN(1)
+  old_target = 0;
+  if (old_setting("GEN_OLD_CHAIN") & 8 && node->desc->target_regs && ((left->desc->value).type & 0x1f) != 1) {
+    old_target = node->desc->target_regs; node->desc->target_regs = 0; node->desc->pref_regs = 0;
+  }
 """),
+    ("shcgen", "generate_assign_node", "  if (left->op == IL_ID) {\n    forget_register_copies_of_variable(left);\n", "  if (old_target) node->desc->target_regs = old_target;\n  if (left->op == IL_ID) {\n    forget_register_copies_of_variable(left);\n"),
+    ("shcgen", "generate_assign_node", "  bool left_reg_handed_over;\n", "  bool left_reg_handed_over;\n  ushort old_target = 0;\n"),
     # PEP_OLD_THREAD: a branch to a block that only jumps on isn't sent on when that jump 1: leaves a loop, 2: goes back to its top,
     # 4: is a break written at the end of a switch
     ("shcpep", "simplify_flow_block",

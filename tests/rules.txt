@@ -1,6 +1,6 @@
 _read_table:
           SHAR        R4
-          MOV.L       L381,R3
+          MOV.L       L393,R3
           SHAR        R4
           SHAR        R4
           SHAR        R4
@@ -21,13 +21,13 @@ _half:
 _quarter:
           STS.L       PR,@-R15
           MOV         R4,R1
-          MOV.L       L381+4,R3
+          MOV.L       L393+4,R3
           JSR         @R3
           MOV         #4,R0
           LDS.L       @R15+,PR
           RTS
           NOP
-L381:                             
+L393:                             
 _masked:
           MOV         #4,R5
           MOV         R4,R0
@@ -57,89 +57,89 @@ _set:
           RTS
           MOV.L       R3,@R4
 _count:
-          BRA         L357
+          BRA         L367
           MOV         #0,R6
-L358:                             
+L368:                             
           MOV         R5,R2
           ADD         #1,R5
           EXTS.B      R6,R3
           MOV.B       R3,@R2
-L357:                             
+L367:                             
           MOV         R4,R2
           TST         R2,R2
-          BF/S        L358
+          BF/S        L368
           ADD         #-1,R4
           RTS
           NOP
 _jumps:
           MOV.L       @R4,R3
           CMP/PZ      R3
-          BF          L359
+          BF          L369
           MOV.L       @R5,R3
           CMP/PZ      R3
-          BF          L360
-          BRA         L362
+          BF          L370
+          BRA         L372
           MOV         #0,R6
-L360:                             
+L370:                             
           MOV.L       @R5,R2
           NEG         R2,R2
           MOV.L       R2,@R5
-          BRA         L362
+          BRA         L372
           MOV         #2,R6
-L359:                             
+L369:                             
           MOV         #9,R2
           MOV.L       R2,@R4
           MOV         #4,R6
-L362:                             
+L372:                             
           MOV.L       @R4,R3
           MOV.L       @R5,R2
           CMP/GT      R2,R3
-          BF          L363
+          BF          L373
           ADD         #1,R6
-L363:                             
+L373:                             
           RTS
           MOV         R6,R0
 _which:
           MOV.L       R14,@-R15
           STS.L       PR,@-R15
-          MOV.L       L382+2,R14
-          BRA         L366
+          MOV.L       L394+2,R14
+          BRA         L376
           MOV         R4,R0
-L348:
+L356:
           JSR         @R14
           MOV         #3,R4
           LDS.L       @R15+,PR
           RTS
           MOV.L       @R15+,R14
-L349:
+L357:
           JSR         @R14
           MOV         #1,R4
           LDS.L       @R15+,PR
           RTS
           MOV.L       @R15+,R14
-L350:
+L358:
           JSR         @R14
           MOV         #7,R4
           LDS.L       @R15+,PR
           RTS
           MOV.L       @R15+,R14
-L366:                             
+L376:                             
           CMP/EQ      #1,R0
-          BT          L348
+          BT          L356
           CMP/EQ      #5,R0
-          BT          L349
+          BT          L357
           CMP/EQ      #9,R0
-          BT          L350
+          BT          L358
           MOV         #0,R0
-L367:                             
+L377:                             
           LDS.L       @R15+,PR
           RTS
           MOV.L       @R15+,R14
-L382:                             
+L394:                             
 _put:
-          MOV.L       L383+2,R6
+          MOV.L       L395+2,R6
           MOV         #0,R0
-          MOV.L       L383+6,R5
+          MOV.L       L395+6,R5
           MOV.W       @R5,R3
           SHLL2       R3
           ADD         R6,R3
@@ -158,13 +158,13 @@ _put:
           RTS
           MOV.W       R2,@R6
 _inlined_zero:
-          MOV.L       L383+10,R0
+          MOV.L       L395+10,R0
           MOV.L       @R0,R0
           TST         R0,R0
-          BF/S        L368
+          BF/S        L378
           MOV         #0,R6
-          MOV.L       L383+2,R7
-          MOV.L       L383+6,R5
+          MOV.L       L395+2,R7
+          MOV.L       L395+6,R5
           MOV.W       @R5,R3
           SHLL2       R3
           ADD         R7,R3
@@ -185,21 +185,21 @@ _inlined_zero:
           MOV.W       R2,@R7
           MOV.L       R6,@R4
           MOV.L       R6,@(4,R4)
-L368:                             
+L378:                             
           RTS
           NOP
-L383:                             
+L395:                             
 _other_constant:
-          MOV.L       L384,R0
+          MOV.L       L396,R0
           MOV.B       @R0,R0
           EXTU.B      R0,R0
           AND         #15,R0
           CMP/EQ      #1,R0
-          BF          L369
+          BF          L379
           MOV         #1,R2
-          MOV.L       L384+4,R3
+          MOV.L       L396+4,R3
           MOV.L       R2,@R3
-L369:                             
+L379:                             
           RTS
           NOP
 _copy_third:
@@ -209,29 +209,29 @@ _copy_third:
           MOV.L       R2,@R5
 _copy_sixteen:
           MOV         #16,R6
-L370:                             
+L380:                             
           MOV.L       @R4,R3
           MOV.L       R3,@R5
           ADD         #4,R5
           DT          R6
-          BF/S        L370
+          BF/S        L380
           ADD         #4,R4
           RTS
           NOP
-L384:                             
+L396:                             
 _length:
-          BRA         L371
+          BRA         L381
           MOV         #0,R5
-L372:                             
+L382:                             
           ADD         #1,R5
-L371:                             
+L381:                             
           MOV.B       @R4+,R3
           TST         R3,R3
-          BF          L372
+          BF          L382
           RTS
           MOV         R5,R0
 _put_char:
-          MOV.L       L385+2,R5
+          MOV.L       L397+2,R5
           MOV.L       @R5,R3
           ADD         #1,R3
           MOV.L       R3,@R5
@@ -246,8 +246,8 @@ _clear_two:
           MOV         #0,R6
           MOV         #5,R2
           EXTS.B      R6,R0
-          MOV.L       L385+6,R7
-          MOV.L       L385+10,R5
+          MOV.L       L397+6,R7
+          MOV.L       L397+10,R5
           MOV.W       @R5,R3
           SHLL2       R3
           ADD         R7,R3
@@ -267,7 +267,7 @@ _clear_two:
           MOV.L       R6,@(4,R4)
           RTS
           MOV.L       R6,@(8,R4)
-L385:                             
+L397:                             
 _element:
           MOV         R4,R3
           ADD         #32,R3
@@ -284,9 +284,9 @@ _member:
 _straighten:
           MOV         #0,R5
           MOV         #7,R7
-          BRA         L374
+          BRA         L384
           MOV         #14,R6
-L375:                             
+L385:                             
           MOV         R6,R0
           MOV         R4,R2
           ADD         #44,R2
@@ -309,9 +309,9 @@ L375:
           MOV.W       R3,@R0
           ADD         #-2,R7
           ADD         #-2,R6
-L374:                             
+L384:                             
           CMP/PZ      R7
-          BT          L375
+          BT          L385
           RTS
           NOP
 _of_table:
@@ -320,43 +320,43 @@ _of_table:
           MOV.W       @(4,R4),R0
           MOV         R0,R4
           SHLL2       R4
-          MOV.L       L386,R3
+          MOV.L       L398,R3
           ADD         R3,R4
           MOV.L       @R4,R4
-          MOV.L       L386+4,R2
+          MOV.L       L398+4,R2
           JMP         @R2
           ADD         #4,R15
 _copy_five:
           STS.L       PR,@-R15
           MOV         R4,R1
           MOV         R5,R2
-          MOV.L       L386+8,R3
+          MOV.L       L398+8,R3
           JSR         @R3
           MOV         #20,R0
           LDS.L       @R15+,PR
           RTS
           NOP
 _last_breaks:
-          MOV.L       L386+12,R5
+          MOV.L       L398+12,R5
           MOV         #42,R0
-          BRA         L377
+          BRA         L387
           MOV.W       @(R0,R4),R0
-L351:
+L359:
           MOV         #1,R2
-          BRA         L376
+          BRA         L386
           MOV.L       R2,@R5
-L352:
-L377:                             
+L360:
+L387:                             
           CMP/EQ      #0,R0
-          BT          L351
+          BT          L359
           CMP/EQ      #1,R0
-L376:                             
+L386:                             
           MOV         #2,R2
           RTS
           MOV.L       R2,@R5
-L386:                             
+L398:                             
 _low_half:
-          MOV.L       L387+2,R5
+          MOV.L       L399+2,R5
           MOV.L       @R4,R3
           AND         R5,R3
           MOV.L       R3,@R4
@@ -371,7 +371,7 @@ _from_nought:
           MOV         #0,R13
           STS.L       PR,@-R15
           ADD         #-4,R15
-          MOV.L       L387+6,R12
+          MOV.L       L399+6,R12
           MOV.L       R5,@R15
           MOV.L       R13,@R14
           JSR         @R12
@@ -379,16 +379,16 @@ _from_nought:
           MOV.L       R13,@(4,R14)
           MOV.L       @(8,R14),R3
           CMP/GE      R13,R3
-          BF          L379
+          BF          L389
           JSR         @R12
           MOV         #0,R4
-L379:                             
+L389:                             
           MOV.L       @(12,R14),R3
           CMP/PZ      R3
-          BF          L380
+          BF          L390
           JSR         @R12
           MOV         #1,R4
-L380:                             
+L390:                             
           MOV.L       R13,@(16,R14)
           ADD         #4,R15
           LDS.L       @R15+,PR
@@ -396,4 +396,60 @@ L380:
           MOV.L       @R15+,R13
           RTS
           MOV.L       @R15+,R14
-L387:                             
+L399:                             
+_square:
+          MOV.L       R14,@-R15
+          MOV         R4,R14
+          MOV.L       R8,@-R15
+          STS.L       PR,@-R15
+          ADD         #-8,R15
+          MOV.L       @R14,R3
+          MOV.L       R3,@(4,R15)
+          MOV         R3,R5
+          MOV         R3,R4
+          MOV.L       L400+2,R3
+          JSR         @R3
+          NOP
+          MOV         R0,R8
+          MOV.L       @(4,R14),R2
+          MOV.L       R2,@R15
+          MOV         R2,R5
+          MOV.L       L400+2,R3
+          JSR         @R3
+          MOV         R2,R4
+          ADD         R0,R8
+          MOV.L       R8,@(8,R14)
+          ADD         #8,R15
+          LDS.L       @R15+,PR
+          MOV.L       @R15+,R8
+          RTS
+          MOV.L       @R15+,R14
+_mark:
+          STS.L       MACL,@-R15
+          BRA         L392
+          MOV.W       @(8,R4),R0
+L361:
+          MOV.L       @R4,R3
+          MOV.W       @R3,R0
+          OR          #4,R0
+          MOV.W       R0,@R3
+          BRA         L391
+          NOP
+L362:
+          MOV.W       @(8,R4),R0
+          MOV         R0,R2
+          MOV         #94,R3
+          MUL.L       R3,R2
+          STS         MACL,R2
+          NEG         R2,R2
+          BRA         L391
+          MOV.L       R2,@(4,R4)
+L392:                             
+          CMP/EQ      #0,R0
+          BT          L361
+          CMP/EQ      #1,R0
+          BT          L362
+L391:                             
+          RTS
+          LDS.L       @R15+,MACL
+L400:                             

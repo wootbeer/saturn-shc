@@ -98,3 +98,8 @@ void last_breaks(Beast *b) { switch (b->m) { case 0: done = 1; break; case 1: br
 unsigned long low_half(unsigned long *p) { *p &= 0xffff; return p[1] & 0xffff; }
 /* x > -1 is x >= 0 with a constant 0, which may be in a register; x >= 0 is cmp/pz */
 void from_nought(long *p, long n) { p[0] = 0; other(n); p[1] = 0; if (p[2] > -1) other(0); if (p[3] >= 0) other(1); p[4] = 0; }
+/* the shared value is copied from a scratch register */
+void square(long *p) { p[2] = put_together(p[0] , p[0]) + put_together(p[1], p[1]); }
+/* the pointer goes to r3 even where r3 was used last; a product by a constant is mul.l */
+typedef struct { short *flags; long far; short time; } Shot;
+void mark(Shot *s) { switch (s->time) { case 0: *s->flags |= 4; break; case 1: s->far = -94 * s->time; } }

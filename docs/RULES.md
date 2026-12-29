@@ -69,7 +69,7 @@ From Sega's library:
 - **A big routine isn't optimised at all**: the compiler gives up at a number of uses of common expressions. 5.0's limit is 512, the old one is
   below about 400. We take 256, but 64 and 128 fit the game as well (`MDL_USES=256`; `MDL_LEAVES` is the one for different expressions, 2048 in both as far as we know). So a long routine
   that reloads everything for each statement needs no other explanation: DragonRay went from 0.26 to 0.73 with this alone.
-- **Loops**: `table[i]` is computed afresh each time, `i << 2` is stepped, `i * 4` isn't (`MDL_OLD_IV=167`). `for(;;)` and `while(1)` have no jump to a
+- **Loops**: `table[i]` is computed afresh each time, `i << 2` is stepped, `i * 4` isn't (`MDL_OLD_IV=167`); the game steps `i * 12` too (231, 64 more), the library has a case against that. `for(;;)` and `while(1)` have no jump to a
   test (`MDL_OLD_ENDLESS=1`).
 - **Loops that count down** (`MDL_OLD_IV` 32, `MDL_IV_TEMP=101`, `MDL_OLD_DOWN=1`): where two arrays share the index `i << 1`, that is stepped too. With
   `i >= 0` against a constant, and two rounds written out, the test stays at the end and a `bra` leads to it. From 15 routines of the game.
@@ -83,6 +83,12 @@ From Sega's library:
 - `x * 10` is `(x << 1) + (x << 3)`, 5.0 has `(x + (x << 2)) << 1` (`GEN_OLD_MUL=1`).
 - **Variables in memory** are read again more often: at the last use, into another register (`GEN_OLD_RELOAD=1`), and as the value of an
   assignment to them (`GEN_OLD_VALUE=3`). A shared value that is stored is computed in a scratch register and copied (`GEN_OLD_CHAIN=1`).
+- **A shared value as an argument** (`GEN_OLD_CHAIN` 8): in `f(p[0], p[0])` the value goes into a scratch register, is stored, and is copied to r5 and
+  r4 (`mov.l @r12,r2 / mov.l r2,@(8,r15) / mov r2,r5 / jsr / mov r2,r4`); 5.0 loads it into r5 at once. Neither main nor the library has another case.
+- **`*x->p |= n`** (also `&=`, `^=`) takes r3 for the pointer whatever was used last (`GEN_OLD_PICK` 2048): 34 of 34 in the game. `x->m |= n` doesn't do
+  this in the library.
+- **A 32-bit product by a constant** is `mul.l`, also of a short (`GEN_MUL_L=5`). `muls.w` with a constant is always a 16-bit one, such as the index of an
+  array of structs: an `exts.w` follows it.
 - An unsigned value from memory is extended before it is tested (`GEN_OLD_TEST=1`), and what r0 holds is forgotten at a conditional branch
   (`PEP_R0_FORGET=3`).
 - `x |= 32` on a field out of reach doesn't use r0 as the index when `or` needs it (`GEN_OLD_MEMBER=1`).
