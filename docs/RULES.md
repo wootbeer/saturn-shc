@@ -233,5 +233,8 @@ Still to do, each seen in one or more routines:
   order or belongs to another file. `bsr` or `jsr` to a near routine says which. In Panzer Dragoon, 28 routines came right to the byte that way.
 - Try a sum written out before an inlined helper: `a[0] * a[0] + a[1] * a[1]`. The argument of an inlined routine gets a place of its own,
   which changes the registers around it.
+- Try `register` on a pointer or a value when the instructions are right and the registers are not. This compiler does listen to it: one
+  routine went from 51 to 86 of 100. It isn't a cure for all: of 170 others three gained and most got worse.
+- Try a limit with a store in each branch and the value kept: `(a = x[0]) > most ? (x[0] = most) : (x[0] = a);`. Two routines gained 14 and 19 of 100.
 
 These are habits of Panzer Dragoon's programmers. The next game's will be others, but the same differences matter.
