@@ -17,7 +17,7 @@ A rule that helps one routine and harms two is the wrong rule: the cause is else
 
 ## The rules
 From Sega's library:
-- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=2492918`, `ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`, `ASM_OLD_RESULT=3`,
+- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=10881526`, `ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`, `ASM_OLD_RESULT=3`,
   `ASM_OLD_KEEP=6`). `shcfit.py order` takes the blocks that have the same instructions as
   Sega's: 1274 of 1367 are in the same order. Those looked at come to the scheduler in another order. The rules:
   - at an address divisible by 4 anything may come, at the others no access to memory; so a routine must be compared where the
@@ -31,6 +31,8 @@ From Sega's library:
   - `add #n,r15` that frees the stack frame is taken for an access to memory (262144 of `ASM_OLD_ISSUE`)
   - a load through `@(r0,rn)` isn't taken for an access to memory, unless what went just before it was one, or a constant's load (2097152 of
     `ASM_OLD_ISSUE`): 10 places in the game, 3 the other way because of the exception, no change in the library
+  - the load of a constant right before a load through `@(r0,rn)` delays the latter only within the same round of the scheduler; if it was the
+    last of its round, it doesn't (8388608 of `ASM_OLD_ISSUE`)
   - it sees 31 instructions at once, 5.0 sees 32
   - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
     constants before it went
@@ -134,7 +136,7 @@ From Sega's library:
   | its end | 52 |
   | a return before the end | 24 |
   | a constant | 4, and its own size again if it is written: 4, 6 or 8 |
-  | an access to a local | 8; a long read from the stack 10 in the game, but 8 while something is pushed (`PEP_OLD_POOL=263`: 4 and 256 on top of 3, in the profile `panzer`; the library is a little better with 8 everywhere) |
+  | an access to a local | 8; in the game a long read from the stack is 10, or 2 while something is pushed, and taking back what was pushed is 4 (`PEP_OLD_POOL=1799`: 4, 256, 512 and 1024 on top of 3, in the profile `panzer`; the library is a little better with 8 everywhere) |
   | the address of a local | 2, 4 or 6: 2 more than 5.0's |
   | a call; a jump; a conditional jump | 10; 10; 14, as in 5.0 |
   | anything else | 2, as in 5.0 |
@@ -147,16 +149,17 @@ From Sega's library:
   first routines aren't there yet.
   `PEP_POOL_EACH=n` starts every routine at n: a way to see whether one is right but for its neighbours.
 
-- **Some files of a game may place them otherwise** (`PEP_OLD_POOL=287`: 8 and 16 on top of 263). 462 is then the limit only from a routine's start and where the
+- **Some files of a game may place them otherwise** (`PEP_OLD_POOL=1823`: 8 and 16 on top of 1799). 462 is then the limit only from a routine's start and where the
   code holds a 16-bit constant; else it is 5.0's 972. A 16-bit constant behind the last jump doesn't count if that jump was already past 462.
-  In Panzer Dragoon it is so in two files, `gauge.c` and `passages.c`; `draw.c`, `collide.c` and `options.c` have 462 everywhere, and so has the library.
-  Why isn't known. A source file can say it itself, in a line `compiler: PEP_OLD_POOL=287`, which `match.py` reads.
+  In Panzer Dragoon it is so in `gauge.c`; `draw.c`, `collide.c` and `options.c` have 462 everywhere, and so has the library.
+  Why isn't known. A source file can say it itself, in a line `compiler: PEP_OLD_POOL=1823`, which `match.py` reads.
 - **An access to memory where the address isn't a multiple of 4** (`ASM_OLD_RESULT=99`: 32 and 64 on top of 3). It has to wait there, but not if everything
   else that is ready uses the register the last instruction put its result in: `mov #0,r7 / mov.l r2,@-r15 / mov r7,r6`. Not for a constant's load, nor if the
   access uses that register too, nor if it is only free now that the last instruction has read a register, nor behind a load or a branch.
 
 - A jump to where the equal ends of two blocks were joined: if r0 has held the constant that end begins with for longer, the second load of
-  it goes, and the jump's slot stays empty (8 of `PEP_OLD_SLOT=13`).
+  it goes, and the jump's slot stays empty (8 of `PEP_OLD_SLOT=29`).
+  That is so for a constant from the pool. For a short one (`mov #32,r0`) the instruction before the jump goes into the slot after all (16).
 - Two passes of the peephole stage didn't exist yet: the one that puts a copy into the operation after it, and the one that loads what
   is compared into r0 (`PEP_SKIP=12`; the second makes little difference, so it is less sure).
 - `ASM_SPECREG=1` isn't a difference of the old compiler but the way around a bug in 5.0 Release 26, Hitachi's own program included: it
@@ -174,7 +177,11 @@ From Panzer Dragoon itself, tried on the library after that:
 - A scratch register that holds what was just saved on the stack is not as good as an empty one (`GEN_OLD_RANK=217`). The library agrees.
 - What is read by `*p++` and stored at once goes through r1, also where `exts` or `extu` makes the next value in the old register; a load from the stack doesn't keep its register in use (`PEP_OLD_COPY=11`).
 - Signed `/ 2` is done in place, `/ 4` and up call `_divls` (`GEN_OLD_DIV=1`). A jump table's dispatch stands behind the cases (`GEN_OLD_SWITCH=3`).
-- The jump from a `switch` to its comparisons keeps r3 free for itself, not r1 (`GEN_OLD_SWITCH=7`). It shows when a variable dies there: one that
+- The jump from a `switch` to the dispatch of its jump table goes through r3, and r3 then counts as the register chosen last, so the first case
+  starts with r2 (16 of `GEN_OLD_SWITCH=23`).
+- `x & n` with x just computed and n from 0 to 255 is done in r0 (`and #n,r0`) also where the result is wanted in another register, if it is then
+  extended: `and #1,r0 / exts.w r0,r13`, where 5.0 has `mov #1,r13 / and r0,r13 / exts.w r13,r13` (`GEN_OLD_AND=1`).
+- The jump from a `switch` to its comparisons keeps r3 free for itself, not r1 (4 of `GEN_OLD_SWITCH=23`). It shows when a variable dies there: one that
   was given a saved register moves to the lowest scratch register that is free for its whole life, so `while ((what = *p++) != 0) switch (what)` is
   `mov.l @r4+,r1 / tst r1,r1 / ... / mov r1,r0`. With the jump keeping r1, it was r2. One routine of the library is nearer to it, none further.
 - A table's address is never put into r0 to read `@(r0,index)`: it is added to the index. No case in the whole game (`GEN_OLD_INDEX=27`).

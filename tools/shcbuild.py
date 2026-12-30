@@ -348,10 +348,13 @@ static int always_first(bblock *b) {
     # PEP_OLD_MERGE: blocks are joined again after the jumps to jumps are shortened, so the slot of the second one's jump is filled
     ('shcpep','optimize_current_node_list','    PEPPOST(5, optimize_flow_graph());\n','    PEPPOST(5, optimize_flow_graph());\n    if (old_setting("PEP_OLD_MERGE") & 2) delete_dead_labels_from_node_list();\n    if (old_setting("PEP_OLD_JUMP") & 256) { extern int old_last_branches; symbol *y;\n      old_last_branches = 1;\n      for (pcVar1 = g_current_node_list; pcVar1 != (code_node *)0x0; pcVar1 = pcVar1->next_block) if (pcVar1->labno) {\n        for (y = g_symbol_hash[pcVar1->labno % 0x3fd]; y && y->number != pcVar1->labno; y = y->hash_next);\n        if (y && y->label_psd && y->label_psd->op == OP_LABEL) delete_branch_to_next_label(y->label_psd); }\n      old_last_branches = 0; }\n    if (old_setting("PEP_OLD_MERGE") & 1) merge_fallthrough_blocks_and_drop_unused_labels();\n'),
     # PEP_OLD_SLOT 8: a jump to where the equal ends of two blocks were joined, and that begins with @(r0,rN): if r0 has held its constant for
-    # longer, the second load of it goes, and the slot stays empty
+    # longer, the second load of it goes, and the slot stays empty; 16: only if it is a constant from the pool, else what is before it goes there
     ('shcpep','fill_branch_delay_slots',"""        slot_rec = find_previous_slot_candidate(list,slot_rec);
         if (slot_rec == (psd *)0x0) goto LAB_00415c97;""",
-     """        if (old_setting("PEP_OLD_SLOT") & 8 && op == OP_JUMP && old_r0_held(list,rec,slot_rec)) goto LAB_00415c97;
+     """        if (old_setting("PEP_OLD_SLOT") & 8 && op == OP_JUMP) {
+          int held = old_r0_held(list,rec,slot_rec);
+          if (held == 1) goto LAB_00415c97;
+          if (held == 2) slot_rec = find_previous_psd_record(list,rec); }
         slot_rec = find_previous_slot_candidate(list,slot_rec);
         if (slot_rec == (psd *)0x0) goto LAB_00415c97;"""),
     ('shcpep','fill_branch_delay_slots',"""static void old_const_first(code_node *n) {""",
@@ -366,9 +369,12 @@ static int old_r0_held(code_node *list, psd *jump, psd *last) {
   if (r == (psd *)0x0 || r->op != OP_MOV) return 0;
   if (getenv("PEP_R0_LOG")) fprintf(stderr, "joined: %x %x last %d\\n", r->ea1 ? r->ea1->type : 0, r->ea2 ? r->ea2->type : 0, last ? old_imm(last) : -9);
   if (!old_uses_r0(r->ea1) && !old_uses_r0(r->ea2) || last == (psd *)0x0) return 0;
-  if (old_imm(last) != 0) return 1;
+  if (old_imm(last) != 0) {
+    if (old_setting("PEP_OLD_SLOT") & 16) for (r = last; r != (psd *)0x0; r = find_previous_psd_record(list,r)) if (old_imm(r) == 0) return r->ea1->disp != (int)(signed char)r->ea1->disp;
+    return 1; }
   for (r = find_previous_psd_record(list,last); r != (psd *)0x0; r = find_previous_psd_record(list,r)) {
-    if (old_imm(r) == 0) { if (r->ea1->disp != last->ea1->disp) return 0; delete_psd_record(last); return 1; }
+    if (old_imm(r) == 0) { if (r->ea1->disp != last->ea1->disp) return 0;
+      delete_psd_record(last); return old_setting("PEP_OLD_SLOT") & 16 && r->ea1->disp == (int)(signed char)r->ea1->disp ? 2 : 1; }
     if (r->ea2 != (ea *)0x0 && (r->ea2->type & 0x1f) == 1 && r->ea2->base == 0 || r->op == OP_CALL || r->op == OP_JSR || r->op == OP_BSR || r->op == OP_LABEL) return 0;
   }
   return 0;
@@ -493,6 +499,7 @@ static void old_const_first(code_node *n) {"""),
     ('shcgen','generate_if_statement','    restore_register_contents();','    restore_register_contents(); if (old_setting("GEN_OLD_SPLIT") & 2) invalidate_register_contents(0xf000f);'),
     # GEN_OLD_SWITCH=1: the comparisons of a switch stand behind its cases, with a jump to them in front
     # 4: that jump goes through r3 if it is long, so r1 is free for a variable that is dead there; 8: the one to a jump table's dispatch too
+    # 16: and r3 counts as the register chosen last then
     ('shcgen','generate_switch_statement','  bool use_compare_chain;\n','  bool use_compare_chain;\n  short old_label = 0, old_count = 0, old_default = 0;\n  ushort old_line = 0;\n  void *old_cases = 0;\n  int old_table = 0, old_min = 0, old_max = 0;\n'),
     ('shcgen','generate_switch_statement','  if (use_compare_chain) {\n    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);\n  }\n','  if (use_compare_chain && old_setting("GEN_OLD_SWITCH") & 1) {\n    int *rec = (int *)g_switch_cases; int n;\n    old_line = uVar2; old_cases = g_switch_cases; old_count = g_switch_case_count; old_default = g_switch_default_label;\n    old_label = make_new_label_number(); uVar2 = 1;\n    for (n = 0; n < old_count; n++) if (rec[2 * n] < -0x80 || rec[2 * n] > 0x7f) uVar2 = 3;\n    fill_psd_record((psd *)&g_psd_scratch,OP_JUMP,\'\\x02\',\'\\0\',serial,filno,old_line,make_label_operand(old_label),(ea *)0x0,0,(char)(old_setting("GEN_OLD_SWITCH") & 4 ? 3 : CHAIN_SCRATCH_REG()));\n    emit_psd_record((psd *)&g_psd_scratch,0);\n    uVar2 = uVar2 | (old_setting("GEN_OLD_SWITCH") & 4 ? 8 : CHAIN_JUMP_REGS(2)); g_switch_cases = 0;\n    if (old_setting("GEN_OLD_JUMPREG") & 16384) g_last_chosen_reg = 3;\n  }\n  else if (use_compare_chain) {\n    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);\n  }\n'),
     # 2: so does the jump through a table
@@ -502,6 +509,7 @@ static void old_const_first(code_node *n) {"""),
     old_label = make_new_label_number(); uVar2 = 3;
     fill_psd_record((psd *)&g_psd_scratch,OP_JUMP,'\\x02','\\0',serial,filno,old_line,make_label_operand(old_label),(ea *)0x0,0,(char)(old_setting("GEN_OLD_SWITCH") & 8 ? 3 : CHAIN_SCRATCH_REG()));
     emit_psd_record((psd *)&g_psd_scratch,0);
+    if (old_setting("GEN_OLD_SWITCH") & 16) g_last_chosen_reg = 3;
     g_switch_cases = 0;
   }
   else {
@@ -786,6 +794,19 @@ extern int old_tables;
     reg = choose_general_register((ushort)excluded,mask,cVar2);
     if (old_setting("GEN_OLD_JUMPREG") & 32) g_last_chosen_reg = old_last; }
 """),
+    # GEN_OLD_AND: x & n with x just computed, in r0, and n from 0 to 255 is done there (and #n,r0), whatever register the result is wanted in:
+    # 1: a short or char, to be extended; 2: any
+    ("shcgen", "generate_operator_by_template", """  RIGHT_FIRST_IN_OPERATOR(1);
+  reselect = """, """  if (old_setting("GEN_OLD_AND") && node->op == IL_B_AND && ((node->desc->dest.type & 0x1f) == 1 && node->desc->dest.base != 0 || node->desc->pref_regs && !(node->desc->pref_regs & 1)) && right && right->op == IL_CONST &&
+      right->val >= 0 && right->val < 256 && left_opnd->desc->opnd_class == 0 &&
+      (old_setting("GEN_OLD_AND") & 2 || node->parent && node->parent->op == IL_CAST)) {
+    ea *in = left_opnd->desc->mem_ea;
+    if (in == (ea *)0x0 || (in->type & 0x1f) == 0) in = &left_opnd->desc->dest;
+    if ((in->type & 0x1f) == 0) in = &left_opnd->desc->value;
+    if ((in->type & 0x1f) == 1 && in->base == 0) { node->desc->dest.type = 0; node->desc->target_regs = 0; node->desc->pref_regs = 1; }
+  }
+  RIGHT_FIRST_IN_OPERATOR(1);
+  reselect = """),
     # GEN_OLD_TEST: a char or short in memory that is tested is extended first if unsigned, as one in a register is
     ("shcgen", "emit_branch_on_node_value",
      """        entries = (tmpl_entry *)&g_test_short_mem_entries;
@@ -829,16 +850,21 @@ extern int old_tables;
 LAB_0040dfd7:
   if (left_reg_handed_over) {"""),
     # ASM_OLD_ISSUE, what isn't an access to memory for the scheduler's rule about addresses: 8192: @-r; 16384: @r+; 32768: a multiplication;
-    # 65536: any store; 2097152: a load through @(r0,rn), unless what was taken just before it was an access or a constant's load
+    # 65536: any store; 2097152: a load through @(r0,rn), unless what was taken just before it was an access or a constant's load;
+    # 8388608: that constant only if its round of the scheduler goes on
     ('shcasm','pipeline_entry_uses_memory_stage',"\n\nint __cdecl pipeline_entry_uses_memory_stage","\n\nint asm_last_memory;    /* what was taken last was an access to memory, or a constant's load */\nint __cdecl pipeline_entry_uses_memory_stage"),
-    ('shcasm','commit_scheduled_pipeline_entry',"\n\nint __cdecl commit_scheduled_pipeline_entry","\n\nextern int asm_last_memory;\nextern unsigned asm_last_set, asm_last_used;\nint __cdecl commit_scheduled_pipeline_entry"),
+    ('shcasm','commit_scheduled_pipeline_entry',"\n\nint __cdecl commit_scheduled_pipeline_entry","\n\n#include \"ready_wave.h\"\nextern int asm_last_memory;\nextern unsigned asm_last_set, asm_last_used;\nint __cdecl commit_scheduled_pipeline_entry"),
     ('shcasm','commit_scheduled_pipeline_entry',"  op_code = g_pipeline_window[index].rec.op;\n","""  op_code = g_pipeline_window[index].rec.op;
   asm_last_set = OP_BEND < op_code && op_code < OP_DUMMY_1C || op_code == OP_FLABEL || op_code == OP_CLABEL || op_code == OP_DLABEL || op_code == OP_C_JMP || op_code == OP_B_ASM ||
     op_code == OP_BT || op_code == OP_BF || op_code == OP_BT_S || op_code == OP_BF_S || op_code == OP_BRA || old_setting("ASM_OLD_RESULT") & 64 && pipeline_entry_uses_memory_stage(index) ? 0 :
     g_pipeline_window[index].setreg[0] & ~g_register_bit_masks[15];
   asm_last_used = g_pipeline_window[index].refreg[0];
   { ea *q[2]; int k; q[0] = g_pipeline_window[index].rec.ea1; q[1] = g_pipeline_window[index].rec.ea2; asm_last_memory = 0;
-    for (k = 0; k < 2; k++) if ((unsigned)q[k] > 0xffff) { int kind = q[k]->type & 0x1f; if (kind != 1 && kind != 5 && kind != 6 && kind != 7 && kind != 15 && kind != 16) asm_last_memory = 1; } }
+    for (k = 0; k < 2; k++) if ((unsigned)q[k] > 0xffff) { int kind = q[k]->type & 0x1f; if (kind != 1 && kind != 5 && kind != 6 && kind != 7 && kind != 15 && kind != 16) asm_last_memory = kind == 10 ? 2 : 1; }
+    if (asm_last_memory == 2 && old_setting("ASM_OLD_ISSUE") & 8388608) {
+      for (k = 0; k < READY_WAVE_COUNT((short)g_pipeline_window_last_index); k++) { int i = READY_WAVE_INDEX(k);
+        if (i != index && g_pipeline_window[i].count == 0 && g_pipeline_window[i].next == -1 && g_pipeline_window[i].rec.op != OP_DUMMY_00) break; }
+      if (k == READY_WAVE_COUNT((short)g_pipeline_window_last_index)) asm_last_memory = 0; } }
 """),
     ("shcasm", "pipeline_entry_uses_memory_stage",
      """  return uses_memory;""",
@@ -872,6 +898,10 @@ LAB_0040dfd7:
       !(old_setting("PEP_OLD_POOL") & 256 && rec->sptravel) ? 10 : 8;     /* 4: a long read from the stack; 256: not while something is pushed */
     if (op == OP_MOVA_LC) local_4 += 2;
     if (op == OP_MOVI) local_4 = 4;
+    { ea *from = rec->ea1, *into = rec->ea2;     /* 512: a read from the stack counts 2 while something is pushed; 1024: and taking that back 4 */
+      if ((unsigned)from > 0xffff && (from->type & 0x1f) == 4 && from->base == 15) { if (old_setting("PEP_OLD_POOL") & 1024) local_4 = 4; }
+      else if (old_setting("PEP_OLD_POOL") & 512 && op == OP_MOV_LOC && rec->sptravel && (unsigned)into > 0xffff && (into->type & 0x1f) == 1) local_4 = 2;
+    }
   }"""),
     ("shcpep", "decide_literal_pool_placement",
      """(iVar2 = PEPK(LIM_L, 0x3fc), g_pool_segment""",
