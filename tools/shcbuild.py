@@ -476,6 +476,17 @@ static void old_const_first(code_node *n) {"""),
     ('shcmdl','scan_derived_induction_expr',"  first_ivno = operand->ivno;\n","  if (old_setting(\"MDL_OLD_IV\") & 16 && ty >= 0x40) return;\n  first_ivno = operand->ivno;\n"),
     ('shcmdl','optimize_loop_induction',"  g_cur_loop = lp;\n","  if (old_setting(\"MDL_OLD_IV\") & 8 && lp->repet <= 0) return;\n  g_cur_loop = lp;\n"),
     # MDL_OLD_ONCE: 1: nothing is taken out of a loop that runs once, `do { } while (0)`
+    # MDL_OLD_TEMP, a temporary that holds a local array's address: 1: it stays in memory when registers are handed out, 8: and in its block; 2: the
+    # sum of a number and the place where it gets its value isn't shared; 16 and more: how many more uses a register of a block takes
+    ('shcmdl','common_expression_to_temp','  candidate = false;\n',"""  candidate = false;
+  { int old = old_setting("MDL_OLD_TEMP"); il_node *q = node->child;
+    if (old & 2 && node->op == IL_ADD && q->op == IL_ASSIGN && q->child->op == IL_ID && q->child->symx < 0 && q->next && q->next->op == IL_CONST) {
+      for (q = q->child->next; q->op == IL_ASTER || q->op == IL_ADD && q->child->next->op == IL_CONST; q = q->child) ;
+      if (q->op == IL_ID && (q->type & 0xe0) == 0x80) return node; } }
+"""),
+    ('shcmdl','allocate_block_registers','(piVar4 = piVar4->cmnexp, piVar4 == (il_node *)0x0 || (piVar4->refcnt < 3))',"""(piVar4 = piVar4->cmnexp, piVar4 == (il_node *)0x0 || (piVar4->refcnt < 3 + (old_setting("MDL_OLD_TEMP") >> 4)) ||
+              (old_setting("MDL_OLD_TEMP") & 8 && piVar4->op == IL_ASSIGN && piVar4->child->symx < 0 && (assign_node = piVar4->child->next, assign_node = assign_node->op == IL_ADD && assign_node->child->next->op == IL_CONST ? assign_node->child : assign_node)->op == IL_ASTER && assign_node->child->op == IL_ID && (assign_node->child->type & 0xe0) == 0x80))"""),
+    ('shcmdl','assign_physical_registers','if (((*slot)->priori < SAVED_PRIORITY_MIN()) ||','if ((old_setting("MDL_OLD_TEMP") & 1 && (*slot)->set == 1 && (id_node = *(il_node **)((int)(*slot)->chain + 0x10))->op == IL_ASSIGN && id_node->child->op == IL_ID && id_node->child->symx < 0 && (id_node = id_node->child->next, id_node = id_node->op == IL_ADD && id_node->child->next->op == IL_CONST ? id_node->child : id_node)->op == IL_ASTER && id_node->child->op == IL_ID && (id_node->child->type & 0xe0) == 0x80) || ((*slot)->priori < SAVED_PRIORITY_MIN()) ||'),
     ('shcmdl','hoist_loop_invariants',"  g_cur_loop = lp;\n","  if (old_setting(\"MDL_OLD_ONCE\") & 1 && lp->repet == 1) return;\n  g_cur_loop = lp;\n"),
     # GEN_OLD_SPLIT: what the condition left in the scratch registers isn't used again by 1: the second value of a ? b : c; 2: an else, or what follows an if
     ('shcgen','generate_conditional_node','  restore_register_contents();','  restore_register_contents(); if (old_setting("GEN_OLD_SPLIT") & 1) invalidate_register_contents(0xf000f);'),
