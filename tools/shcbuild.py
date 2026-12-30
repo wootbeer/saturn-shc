@@ -739,7 +739,13 @@ static void old_table(gen_node *n) {      /* an address that is a number or a sy
 LAB_0040dfd7:
   if (left_reg_handed_over) {"""),
     # ASM_OLD_ISSUE, what isn't an access to memory for the scheduler's rule about addresses: 8192: @-r; 16384: @r+; 32768: a multiplication;
-    # 65536: any store
+    # 65536: any store; 2097152: a load through @(r0,rn), unless what was taken just before it was an access or a constant's load
+    ('shcasm','pipeline_entry_uses_memory_stage',"\n\nint __cdecl pipeline_entry_uses_memory_stage","\n\nint asm_last_memory;    /* what was taken last was an access to memory, or a constant's load */\nint __cdecl pipeline_entry_uses_memory_stage"),
+    ('shcasm','commit_scheduled_pipeline_entry',"\n\nint __cdecl commit_scheduled_pipeline_entry","\n\nextern int asm_last_memory;\nint __cdecl commit_scheduled_pipeline_entry"),
+    ('shcasm','commit_scheduled_pipeline_entry',"  op_code = g_pipeline_window[index].rec.op;\n","""  op_code = g_pipeline_window[index].rec.op;
+  { ea *q[2]; int k; q[0] = g_pipeline_window[index].rec.ea1; q[1] = g_pipeline_window[index].rec.ea2; asm_last_memory = 0;
+    for (k = 0; k < 2; k++) if ((unsigned)q[k] > 0xffff) { int kind = q[k]->type & 0x1f; if (kind != 1 && kind != 5 && kind != 6 && kind != 7 && kind != 15 && kind != 16) asm_last_memory = 1; } }
+"""),
     ("shcasm", "pipeline_entry_uses_memory_stage",
      """  return uses_memory;""",
      """  {
@@ -750,6 +756,7 @@ LAB_0040dfd7:
     if (old & 16384 && from && (from->type & 0x1f) == 4) return 0;
     if (old & 32768 && (op == OP_MUL || op == OP_MULS || op == OP_MULU)) return 0;
     if (old & 65536 && from && (from->type & 0x1f) == 1) return 0;
+    if (old & 2097152 && from && (from->type & 0x1f) == 9 && !asm_last_memory) return 0;
   }
   return uses_memory;"""),
     # PEP_OLD_POOL 1: the 1994 compiler writes its constants much sooner. The limits are the known ones, but the one for words

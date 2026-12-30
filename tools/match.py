@@ -16,6 +16,7 @@ import glob,os,re,signal,sys
 import sh2
 import shcfit as F
 from profiles import PROFILES
+from shcfit import JUMPS,Listing,same,trim
 
 
 class Game:
@@ -43,15 +44,15 @@ class Game:
         return max(seen)+2
     def theirs(s,a):
         """a routine of the game as instructions, with what its constants are"""
-        z=min(min((x for x in s.names.values() if x>a),default=1<<32),s.end(a) or min(a+0x2000,s.base+len(s.data))); pool=set(); out=[]
+        z=min(min((x for x in s.names.values() if x>a),default=1<<32),s.end(a) or min(a+0x2000,s.base+len(s.data))); pool=set(); out=[]; to={}
         for k in range(a,z,2):
             if k in pool: continue
             i=sh2.decode(s.half(k),k)
             if i is None: continue
             if i.kind in('pcl','pcw'): pool.update(range(i.target,i.target+(4 if i.kind=='pcl' else 2),2))
-            out.append(s.text(i,a,z))
-        while len(out)>1 and out[-1]=='nop' and not out[-2].startswith(('rts','bra','jmp','bsr','jsr')): out.pop()
-        return out
+            out.append((k,s.text(i,a,z)))
+            if i.kind in JUMPS and a<=i.target<z: to[k]=i.target
+        return Listing(trim(out),to)
     def text(s,i,a,z):
         if i.kind=='pcl': return i.text.format('=%08x'%s.long(i.target))
         if i.kind=='pcw': return i.text.format('=%04x'%s.half(i.target))
@@ -61,7 +62,7 @@ class Game:
 
 def ours(o,name,a,z,where,base):
     """the same of a compiled one, and its bytes with the addresses filled in"""
-    raw=bytearray(o.b); out=[]; starts=sorted(o.names)
+    raw=bytearray(o.b); out=[]; to={}; starts=sorted(o.names)
     def place(t):
         """the game's address for one of ours in the file"""
         r=max((s for s in starts if s<=t),default=0); return where(o.names.get(r,'')) and where(o.names[r])+t-r
@@ -77,9 +78,9 @@ def ours(o,name,a,z,where,base):
         if i.kind in('pcl','pcw'): n=4 if i.kind=='pcl' else 2; t=t.format('='+bytes(raw[i.target:i.target+n]).hex())
         elif i.kind=='bsr' or i.kind=='bra' and not a<=i.target<z: t=t.format('%08x'%(place(i.target) or 0))
         elif i.target is not None: t=t.format('')
-        out.append(t); k+=2
-    while len(out)>1 and out[-1]=='nop' and not out[-2].startswith(('rts','bra','jmp','bsr','jsr')): out.pop()
-    return out,bytes(raw[a:z])
+        if i.kind in JUMPS and a<=i.target<z: to[k]=i.target
+        out.append((k,t)); k+=2
+    return Listing(trim(out),to),bytes(raw[a:z])
 
 
 def prepare(folder,sources):
@@ -100,7 +101,7 @@ def match(path,game,folder,env,opts=None,default=('-speed',)):
     opts=['-cpu=sh2','-optimize=1']+list(opts)+['-define=_SH']; at={}
     def look(o,n,a,z,g):
         x,b=ours(o,n,a,z,where,0); y=game.theirs(g)
-        return 1.0 if x==y else F.like(x,y),len(y),x==y,x==y and b.rstrip(b'\0\t')==game.bytes(g,len(b)).rstrip(b'\0\t'),x,y,g
+        return 1.0 if x==y else F.like(x,y),len(y),same(x,y),same(x,y) and b.rstrip(b'\0\t')==game.bytes(g,len(b)).rstrip(b'\0\t'),x,y,g
     for turn in range(8):
         s=F.compile_(folder,name,env,opts,at); o=F.ours(s,at)
         if o is None: return s[:600]

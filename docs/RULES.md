@@ -17,7 +17,7 @@ A rule that helps one routine and harms two is the wrong rule: the cause is else
 
 ## The rules
 From Sega's library:
-- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=395766`, `ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`, `ASM_OLD_RESULT=3`,
+- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=2492918`, `ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`, `ASM_OLD_RESULT=3`,
   `ASM_OLD_KEEP=6`). `shcfit.py order` takes the blocks that have the same instructions as
   Sega's: 1274 of 1367 are in the same order. Those looked at come to the scheduler in another order. The rules:
   - at an address divisible by 4 anything may come, at the others no access to memory; so a routine must be compared where the
@@ -29,6 +29,8 @@ From Sega's library:
     from its last comparison or shift on (`ASM_OLD_KEEP=6`); what stands before that is scheduled. Without one, all of it stays
   - what a shift makes isn't used by the next instruction if there is another one, as with a loaded register (`ASM_OLD_RESULT=3`)
   - `add #n,r15` that frees the stack frame is taken for an access to memory (262144 of `ASM_OLD_ISSUE`)
+  - a load through `@(r0,rn)` isn't taken for an access to memory, unless what went just before it was one, or a constant's load (2097152 of
+    `ASM_OLD_ISSUE`): 10 places in the game, 3 the other way because of the exception, no change in the library
   - it sees 31 instructions at once, 5.0 sees 32
   - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
     constants before it went

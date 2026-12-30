@@ -14,6 +14,7 @@ June 1995 developer disc.
 SBL_DIR: SBL's SEGALIB folder. SHC_DIR: the folder with SHC.EXE, or a native shc. STD_DIR: the C library's headers, tools/stdinc if not named. SHC_RUN: what runs a Windows
 program here, such as wibo. SHC_WORK: where to work and keep results, build/shcfit if not named. See README.md.
 """
+import bisect
 import sys,os,re,subprocess,glob,struct,shutil,hashlib,difflib,json,itertools
 from concurrent.futures import ThreadPoolExecutor
 import sh2,sysrof,shctest as T
@@ -23,6 +24,22 @@ FOLDERS={'CMP':'','CSH':'-speed','DBG':'-speed','DMA':'-nospeed','DSP':'-speed',
 DEFAULT='-nospeed'          # where Sega names neither
 from profiles import RULES,FIT
 SHOW=''
+
+
+JUMPS=('bra','bt','bf','bts','bfs')
+def trim(out):
+    while len(out)>1 and out[-1][1]=='nop' and not out[-2][1].startswith(('rts','bra','jmp','bsr','jsr')): out.pop()
+    return out
+
+
+class Listing(list):
+    """instructions as text; jumps: for each jump inside the routine, which instruction it is and which it goes to"""
+    def __init__(s,at,to):
+        """at: [(address, text)], to: {address: target}"""
+        list.__init__(s,[x for _,x in at]); A=[k for k,_ in at]; s.jumps=[(i,bisect.bisect_left(A,to[k])) for i,k in enumerate(A) if k in to]
+
+
+def same(x,y): return list(x)==list(y) and x.jumps==y.jumps
 
 
 class Code:
@@ -36,7 +53,7 @@ class Code:
         s.pool.update(k for k in range(2,len(s.w)*2,4) if s.w[k//2]==0 and k+2 in s.pool and k not in s.pool)     # what aligns them
     def routine(s,a,z):
         """instructions as text, literals in the place of their labels; and the bytes, without what the linker fills in"""
-        pool=s.pool; out=[]; k=a
+        pool=s.pool; out=[]; to={}; k=a
         def lit(t,n):
             if t in s.rel: return str(s.rel[t])
             return '#'+s.b[t:t+n].hex() if t+n<=len(s.b) else '?'
@@ -48,12 +65,13 @@ class Code:
             if i.kind in('pcl','pcw'): n=4 if i.kind=='pcl' else 2; t=i.text.format(lit(i.target,n))
             elif i.target is not None: t=i.text.format('' if i.kind!='bsr' else s.names.get(i.target,'?'))
             else: t=i.text
+            if i.kind in JUMPS and a<=i.target<z: to[k]=i.target
             out.append((k,t)); k+=2
         while out and out[-1][1] in('nop','.word 0000') and len(out)>1 and not out[-2][1].startswith(('rts','bra','jmp','bsr','jsr')): out.pop()
         raw=bytearray(s.b[a:z])
         for r in s.rel:
             if a<=r<z: raw[r-a:r-a+4]=b'\0'*4
-        return [t for k,t in out],bytes(raw)
+        return Listing(out,to),bytes(raw)
 
 
 def target(m):
@@ -194,8 +212,8 @@ def one(job):
         if o is None: return best or (job,None)
         P=pair(o,g); R={}; off=0
         for n,a,z,s,e in P:
-            A,x=o.routine(a,z); B,y=g.routine(s,e); same=x==y or x.rstrip(b'\0\t')==y.rstrip(b'\0\t')
-            R[n]=(1.0 if A==B else like(A,B),len(B),A==B,same,A,B,s); off+=(a-s)%4!=0
+            A,x=o.routine(a,z); B,y=g.routine(s,e); equal=x==y or x.rstrip(b'\0\t')==y.rstrip(b'\0\t')
+            R[n]=(1.0 if A==B else like(A,B),len(B),same(A,B),equal,A,B,s); off+=(a-s)%4!=0
         if best is None or off<best[2]: best=(job,R,off,(o,g,P))
         # what the compiler takes for the address isn't always what comes out: then it is told the other one
         new={n:at[n]^2 if n in at and (a-s)%4 else at.get(n,32+s%4) for n,a,z,s,e in P}
