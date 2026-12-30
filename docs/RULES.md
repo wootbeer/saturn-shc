@@ -86,6 +86,9 @@ From Sega's library:
   `x >= 0` is always `cmp/pz`. So the two can be told apart in the code. From the game's weapons, in every program that has them.
 - **After a `? :` or an `if`**, what the condition left in the scratch registers isn't used again by the second value (`GEN_OLD_SPLIT=1`).
 - **`switch`** (`GEN_OLD_SWITCH=1`): the comparisons stand behind the cases, with a jump to them in front.
+- **A routine that never returns** saves the registers it uses all the same (`GEN_OLD_FOREVER=1`). 5.0 sees that nobody will want them back. From
+  the second processor's loop in the game; the library's one case, `DBG_IntrProc`, comes closer too.
+- **`set_imask(0)`** has its `or #0,r0` (`GEN_OLD_OR0=1`), 5.0 drops an `or` with 0. Both places in the game's main program have it.
 - `x * 10` is `(x << 1) + (x << 3)`, 5.0 has `(x + (x << 2)) << 1` (`GEN_OLD_MUL=1`).
 - **Variables in memory** are read again more often: at the last use, into another register (`GEN_OLD_RELOAD=1`), and as the value of an
   assignment to them (`GEN_OLD_VALUE=3`). A shared value that is stored is computed in a scratch register and copied (`GEN_OLD_CHAIN=1`).
@@ -171,5 +174,13 @@ Still to do, each seen in one or more routines:
 - `NULL` is `((void *)0)`: as an argument it doesn't share a register with a plain 0.
 - `x == 0` and `!x` give other code, and so do `while (n--)` and `for (; n--;)`.
 - `do { f(); } while (0);` as the last statement keeps the call from becoming a jump.
+
+- A structure within a structure is taken by its address: `Line *line = &thick->line;` is a second variable with a register of its own, and
+  `Line *line = (Line *)thick;` is the same register under another name.
+- `see(*at)` and `see(at[0])` give other code for `long at[4][3]`: the first is the array itself, the second an address that is computed.
+- A value stored on the stack and never read is a `volatile` local, or one whose address is taken.
+- Tables at a fixed address may be symbols given to the linker. Then two of them are two constants; written as numbers they're so near each other
+  that the second is made from the first (`add #-12`).
+- `if (x) { a; } else continue;` leaves a `bra` to the next instruction behind `a`.
 
 These are habits of Panzer Dragoon's programmers. The next game's will be others, but the same differences matter.

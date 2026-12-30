@@ -681,6 +681,8 @@ choose_move_entry_register
     ('shcgen','generate_statement_expression','// entry: ','extern int old_tables;\n// entry: '),
     ('shcgen','generate_statement_expression','  saved_gpr_mask = g_used_gpr_mask;','  old_tables = 0;\n  saved_gpr_mask = g_used_gpr_mask;'),
     ('shcgen','generate_ordinary_call','// entry: ','extern int old_tables;\n// entry: '),
+    ('shcgen','end_function_code',"  if (g_exit_record_dropped != '\\0') {\n","  if (g_exit_record_dropped != '\\0' && old_setting(\"GEN_OLD_FOREVER\") == 0) {\n"),
+    ('shcgen','emit_psd_instruction','  if (((op == 0x81) && ((src->type & 0x1f) == 7)) &&','  if (((op == 0x81 && old_setting("GEN_OLD_OR0") == 0) && ((src->type & 0x1f) == 7)) &&'),
     ('shcgen','generate_ordinary_call','  invalidate_register_contents(0xf000f);','  invalidate_register_contents(0xf000f); old_tables = 0;'),
     ('shcgen','generate_operator_by_template','// entry: ',"""extern int old_tables;
 static void old_table(gen_node *n) {      /* an address that is a number or a symbol, added to a register: which one held it */

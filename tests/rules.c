@@ -117,3 +117,7 @@ void set_far(long which, long value)
 }
 /* what a shift makes isn't used by the next instruction if there is another */
 void shift(short *to, long a, long b, long c) { to[0] = (a >> 1) + 5; to[1] = b >> 1; to[2] = c; }
+/* a routine that never returns saves the registers all the same; and a mask of 0 is put in with `or #0,r0` */
+extern void work(long n);
+void forever(long n) { while (1) { n++; work(n); } }
+void let_all(void) { _builtin_set_imask(0); }
