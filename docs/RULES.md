@@ -106,7 +106,7 @@ From Sega's library:
   | its end | 52 |
   | a return before the end | 24 |
   | a constant | 4, and its own size again if it is written: 4, 6 or 8 |
-  | an access to a local | 8 |
+  | an access to a local | 8; a long read from the stack 10 in the game (`PEP_OLD_POOL=7`, in the profile `panzer`; the library is better without) |
   | the address of a local | 2, 4 or 6: 2 more than 5.0's |
   | a call; a jump; a conditional jump | 10; 10; 14, as in 5.0 |
   | anything else | 2, as in 5.0 |

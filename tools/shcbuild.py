@@ -763,7 +763,7 @@ LAB_0040dfd7:
     if (op == OP_ENTER) local_4 = 60;
     if (op == OP_EXIT) local_4 = 52;
     if (op == OP_RETURN) local_4 = count_saved_registers((short)g_current_aux_index) < 2 ? 24 : 20;
-    if (op == OP_MOV_LOC) local_4 = 8;
+    if (op == OP_MOV_LOC) local_4 = old_setting("PEP_OLD_POOL") & 4 && rec->ea2 && (rec->ea2->type & 0x1f) == 1 && (rec->flg & 7) == 2 ? 10 : 8;     /* 4: a long read from the stack */
     if (op == OP_MOVA_LC) local_4 += 2;
     if (op == OP_MOVI) local_4 = 4;
   }"""),
