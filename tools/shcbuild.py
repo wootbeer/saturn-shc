@@ -301,8 +301,15 @@ static int always_first(bblock *b) {
     # only; 128: extensions within a register other than r0 stay; 256: and those from one register to another
     ('shcpep','delete_extensions_before_narrow_stores','  if (overwrite != (psd *)0x0) {\n    if (!blocked) goto LAB_00404405;\n','  if (overwrite != (psd *)0x0) {\n    if (overwrite->op == OP_MOVI && (old_setting("PEP_OLD_EXT") & 32 || old_setting("PEP_OLD_EXT") & 64 && used_reg == 0)) blocked = false;\n    if (!blocked) goto LAB_00404405;\n'),
     ('shcpep','delete_extensions_before_narrow_stores','      rec = find_next_psd_record(node,ext);\n','      rec = find_next_psd_record(node,ext);\n      if (used_reg != 0 && old_setting("PEP_OLD_EXT") & (used_reg == clobbered_reg ? 128 : 256)) rec = (psd *)0x0;\n'),
+    # 64: the constant of `++n > 5` is loaded for the test alone; 256, 512: but if n isn't a variable by itself, it counts as a use when the
+    # registers are given out, in the weights (256) and the candidates (512); 4096, 8192: the same for a plain n, no difference seen
     # 4: a constant put into a bit field is a use like any other: |: 8, &: 16: so are those of chars and shorts
-    ('shcmdl','is_immediate_operand',"  case IL_LT:\n  case IL_LE:\n  case IL_GT:\n  case IL_GE:\n","  case IL_LT:\n  case IL_LE:\n  case IL_GT:\n  case IL_GE:\n    if (old_setting(\"MDL_OLD_IMM\") & 32 && (op->type & 4) == 0 && (int)value > 0 && (int)value < 0x80) return 1;\n    if (old_setting(\"MDL_OLD_IMM\") & 64 && (op->type & 4) == 0 && (int)value > 0 && (int)value < 0x80 && op->child->op == IL_A_ADD) return 1;\n"),
+    ('shcmdl','is_immediate_operand',"  case IL_LT:\n  case IL_LE:\n  case IL_GT:\n  case IL_GE:\n","  case IL_LT:\n  case IL_LE:\n  case IL_GT:\n  case IL_GE:\n    if (old_setting(\"MDL_OLD_IMM\") & 32 && (op->type & 4) == 0 && (int)value > 0 && (int)value < 0x80) return 1;\n    if (old_setting(\"MDL_OLD_IMM\") & 64 && (op->type & 4) == 0 && (int)value > 0 && (int)value < 0x80 && (op->child->op == IL_A_ADD && !(old_setting(\"MDL_OLD_IMM\") & old_group << 12) || op->child->op == IL_PRI && !(old_setting(\"MDL_OLD_IMM\") & old_group << 8))) return 1;\n"),
+    ('shcmdl','is_immediate_operand','// entry: ','int old_group, old_fits;\n// entry: '),
+    ('shcmdl','collect_register_candidate','// entry: ','extern int old_group, old_fits;\n// entry: '),
+    ('shcmdl','weigh_common_expression_candidates','// entry: ','extern int old_group, old_fits;\n// entry: '),
+    ('shcmdl','collect_register_candidate','ARGCONST_FIT(4,operand->parent,iVar1,value,0)','(old_group = 2, old_fits = ARGCONST_FIT(4,operand->parent,iVar1,value,0), old_group = 0, old_fits)'),
+    ('shcmdl','weigh_common_expression_candidates','ARGCONST_FIT(1,node->parent,iVar1,value,use)','(old_group = 1, old_fits = ARGCONST_FIT(1,node->parent,iVar1,value,use), old_group = 0, old_fits)'),
     ('shcmdl','is_immediate_operand','    if (op->child->op == IL_B_QUALIFY) {\n','    if (op->child->op == IL_B_QUALIFY && !(old_setting("MDL_OLD_IMM") & 4)) {\n'),
     ('shcmdl','is_immediate_operand','  case IL_A_OR:\n    kind = op->type & 0xf8;\n','  case IL_A_OR:\n    if (old_setting("MDL_OLD_IMM") & 8) break;\n    kind = op->type & 0xf8;\n'),
     ('shcmdl','is_immediate_operand','  case IL_A_AND:\n    kind = op->type & 0xf8;\n','  case IL_A_AND:\n    if (old_setting("MDL_OLD_IMM") & 16) break;\n    kind = op->type & 0xf8;\n'),
@@ -743,7 +750,7 @@ static void old_table(gen_node *n) {      /* an address that is a number or a sy
   for (c = n->child; c; c = c->next) {
     k = c->desc->value.type & 0x1f;
     if ((k == 7 || k == 0xd) && ((c->type & 0xf8) == 0x40 || (c->type & 0xe0) == 0x80 || c->desc->value.labels))
-      for (k = 0; k < 4; k++) if (n->desc->regs_2c[k] > 0 && n->desc->regs_2c[k] < 4) old_tables |= 1 << n->desc->regs_2c[k];
+      for (k = 0; k < 4; k++) if (n->desc->regs_2c[k] > 0 && n->desc->regs_2c[k] < 4 && (k > 1 || n->desc->regs_2c[1] <= 0 || k == (c != n->child))) old_tables |= 1 << n->desc->regs_2c[k];
   }
 }
 // entry: """),

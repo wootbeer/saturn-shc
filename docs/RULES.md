@@ -42,6 +42,8 @@ From Sega's library:
 - **After `table[i]`** the register that held the table's address isn't chosen again before the next call, if another will do (`GEN_OLD_TABLE=3`):
   `mov.l =table,r3 / ... / add r3,r4 / jsr @r2`. 24 of 24 in the game. An address that came from memory doesn't count: `r3` again, 49 of 49.
   For anything but the call's address it only gives way to `r2`: if that is no good either, the table's register is taken before `r1`.
+  Only the register of the table's address, not the one with the index, even though the sum ends up there: `add r3,r2 / mov.b @r2,r2`.
+  Open: after `round - n` in the arguments of one call the game avoids that register too, but after 73 other subtractions it doesn't.
 - **Copying a struct** calls `_quick_mvn` or `_slow_mvn`, whatever its length. There is no `_quick_odd_mvn` or `_quick_evn_mvn` yet (`GEN_OLD_COPY=3`).
 - **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=421`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
   that return. A branch that leaves a loop through its `break` isn't shortened, nor one to a written `break` at the end of a `switch` (`PEP_OLD_THREAD=7`), and there is no jump to an empty `default`.
@@ -69,6 +71,9 @@ From Sega's library:
   `(x & 15) == 1` compares with an immediate (four routines of the game, and `GFS_Fread` goes from 0.91 to 0.98).
 - **`if (++n > 5) n = 0;`**: that 5 doesn't count as a use when registers are given to constants, and is loaded for the test alone, even where a
   register holds the same number (`MDL_OLD_IMM` 64). With `n > 5`, or a short n, it counts. From two menus of the game, 12 tests.
+  Where `n` is reached through a pointer or is a member (`++*p > 5`, `++t->place > 9`), 5.0 has another operator in its tree. There the 5 does
+  count when registers are given out, only the comparison doesn't use the register (`MDL_OLD_IMM` 256 and 512, so 965 in all). So `9` in
+  `if (--t->place < 0) t->place = 9;` is loaded anew as well. 5 tests in the same two menus.
 - **`x & 128`** with a 32-bit x is `tst #128,r0`, and the 128 isn't kept in a register (`MDL_OLD_IMM` 128); 5.0 does so only up to 127.
 - **Slots** (`PEP_OLD_SLOT`, 1 and 4): nothing from behind the `if` is put into the slot of its `bt.s` or `bf.s`, and no store through `gbr` into the slot of a jump.
 - `x &= c` and `x |= c` on a field out of reach load the constant first and then the r0 of `@(r0,rN)` (`PEP_OLD_CONST=3`): 27 of 28 in
