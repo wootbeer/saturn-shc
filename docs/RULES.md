@@ -77,7 +77,8 @@ From Sega's library:
 - **A local array's address** (`MDL_OLD_TEMP=11`): with `long seen[2][3]`, the address that several calls get is worked out once and kept in the
   stack frame (`mov r15,r3 / add #16,r3 / mov r3,r5 / mov.l r3,@r15`, later `mov.l @r15,r5`), however often it's used: 5.0 gives it a saved register
   from three uses on (1; 8 for the registers left over in a block). The address plus a number isn't kept as well if the address itself is first
-  worked out inside that sum (2): `mov.l @(12,r15),r5 / add #12,r5` at each use. A pointer the routine was given isn't meant: it gets its register
+  worked out inside that sum (2): `mov.l @(12,r15),r5 / add #12,r5` at each use. A copy of that temporary, or it plus a number, isn't given one of a
+  block's left-over registers either. A pointer the routine was given isn't meant: it gets its register
   as in 5.0. From seven enemy shots of the game; Sega's libraries come closer too (.8856 to .8863).
 - **`x & 128`** with a 32-bit x is `tst #128,r0`, and the 128 isn't kept in a register (`MDL_OLD_IMM` 128); 5.0 does so only up to 127.
 - **Slots** (`PEP_OLD_SLOT`, 1 and 4): nothing from behind the `if` is put into the slot of its `bt.s` or `bf.s`, and no store through `gbr` into the slot of a jump.
