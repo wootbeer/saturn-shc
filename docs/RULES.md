@@ -228,4 +228,8 @@ Still to do, each seen in one or more routines:
   that the second is made from the first (`add #-12`).
 - `if (x) { a; } else continue;` leaves a `bra` to the next instruction behind `a`.
 
+- The place of a constant pool depends on every routine before it in the file. Before looking for a rule, see whether the file is the right one: a
+  pool too early or too late, or a pair of instructions swapped near one, may only mean that a routine is missing in front, stands in the wrong
+  order or belongs to another file. `bsr` or `jsr` to a near routine says which. In Panzer Dragoon, 28 routines came right to the byte that way.
+
 These are habits of Panzer Dragoon's programmers. The next game's will be others, but the same differences matter.
