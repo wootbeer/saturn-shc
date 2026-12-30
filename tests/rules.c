@@ -121,3 +121,18 @@ void shift(short *to, long a, long b, long c) { to[0] = (a >> 1) + 5; to[1] = b 
 extern void work(long n);
 void forever(long n) { while (1) { n++; work(n); } }
 void let_all(void) { _builtin_set_imask(0); }
+/* what is dead at the jump to a switch's comparisons may be in r1: the jump doesn't keep it for itself */
+extern long *options_at; extern char options_changed;
+void options(long *p)
+{
+    long *to = options_at, what, value;
+    while ((what = *p++) != 0) {
+        value = *p++;
+        switch (what) {
+        case 0x21: to[1] = value << 7; options_changed = 1; break;
+        case 0x22: to[2] = value << 1; options_changed = 1; break;
+        case 0x23: to[3] = value; break;
+        case 0x24: to[4] = value; break;
+        }
+    }
+}

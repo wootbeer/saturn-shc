@@ -122,6 +122,7 @@ From Sega's library:
   missing. One wrong decision moves all that follow in the file, and with them the addresses that the scheduler goes by: **a source file
   must have all its routines, in their order, for the later ones to match.** `PEP_POOL_BEGUN=n` starts the sum at n, for a file whose
   first routines aren't there yet.
+  `PEP_POOL_EACH=n` starts every routine at n: a way to see whether one is right but for its neighbours.
 - A jump to where the equal ends of two blocks were joined: if r0 has held the constant that end begins with for longer, the second load of
   it goes, and the jump's slot stays empty (8 of `PEP_OLD_SLOT=13`).
 - Two passes of the peephole stage didn't exist yet: the one that puts a copy into the operation after it, and the one that loads what
@@ -139,8 +140,11 @@ From Panzer Dragoon itself, tried on the library after that:
 - Where the scheduler's 32 entries are full in the middle of a block (`ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`), the last instruction that sets T, and all behind it,
   stay as they are; the rest is scheduled, counting the address 2 too high if nothing in the 32 could be moved.
 - A scratch register that holds what was just saved on the stack is not as good as an empty one (`GEN_OLD_RANK=217`). The library agrees.
-- What is read by `*p++` and stored at once goes through r1; a load from the stack doesn't keep its register in use (`PEP_OLD_COPY=3`).
+- What is read by `*p++` and stored at once goes through r1, also where `exts` or `extu` makes the next value in the old register; a load from the stack doesn't keep its register in use (`PEP_OLD_COPY=3`).
 - Signed `/ 2` is done in place, `/ 4` and up call `_divls` (`GEN_OLD_DIV=1`). A jump table's dispatch stands behind the cases (`GEN_OLD_SWITCH=3`).
+- The jump from a `switch` to its comparisons keeps r3 free for itself, not r1 (`GEN_OLD_SWITCH=7`). It shows when a variable dies there: one that
+  was given a saved register moves to the lowest scratch register that is free for its whole life, so `while ((what = *p++) != 0) switch (what)` is
+  `mov.l @r4+,r1 / tst r1,r1 / ... / mov r1,r0`. With the jump keeping r1, it was r2. One routine of the library is nearer to it, none further.
 - A table's address is never put into r0 to read `@(r0,index)`: it is added to the index. No case in the whole game (`GEN_OLD_INDEX=27`).
 - So for what is out of reach of `@(disp,rN)`: the address of an array's element is added up (`mov r4,r3 / add #32,r3 / mov.w @r3,r2`), a plain member is read
   by `@(r0,rN)` (8 and 16 of the same setting). The code tells the two apart, which helps to find the structures.

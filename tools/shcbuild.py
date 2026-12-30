@@ -274,7 +274,7 @@ static int always_first(bblock *b) {
     for (k = 0; k < 2; k++) {
       uint m = g_reg_mask_table[k ? 1 : x];
       if (seen & 1 << k) continue;
-      if ((r->op == OP_MOV || r->op == OP_MOVI) && (r->ea2->type & 0x1f) == 1 && r->ea2->base == (k ? 1 : x) && r->ea1->base != (k ? 1 : x)) { seen |= 1 << k; continue; }
+      if ((r->op == OP_MOV || r->op == OP_MOVI || r->op == OP_EXTS || r->op == OP_EXTU) && (r->ea2->type & 0x1f) == 1 && r->ea2->base == (k ? 1 : x) && r->ea1->base != (k ? 1 : x)) { seen |= 1 << k; continue; }
       if (g_rec_use_mask_lo & m) return;
       if (g_rec_def_mask_lo & m) seen |= 1 << k;
     }
@@ -423,14 +423,15 @@ static void old_const_first(code_node *n) {"""),
     ('shcgen','generate_conditional_node','  restore_register_contents();','  restore_register_contents(); if (old_setting("GEN_OLD_SPLIT") & 1) invalidate_register_contents(0xf000f);'),
     ('shcgen','generate_if_statement','    restore_register_contents();','    restore_register_contents(); if (old_setting("GEN_OLD_SPLIT") & 2) invalidate_register_contents(0xf000f);'),
     # GEN_OLD_SWITCH=1: the comparisons of a switch stand behind its cases, with a jump to them in front
+    # 4: that jump goes through r3 if it is long, so r1 is free for a variable that is dead there; 8: the one to a jump table's dispatch too
     ('shcgen','generate_switch_statement','  bool use_compare_chain;\n','  bool use_compare_chain;\n  short old_label = 0, old_count = 0, old_default = 0;\n  ushort old_line = 0;\n  void *old_cases = 0;\n  int old_table = 0, old_min = 0, old_max = 0;\n'),
-    ('shcgen','generate_switch_statement','  if (use_compare_chain) {\n    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);\n  }\n','  if (use_compare_chain && old_setting("GEN_OLD_SWITCH") & 1) {\n    int *rec = (int *)g_switch_cases; int n;\n    old_line = uVar2; old_cases = g_switch_cases; old_count = g_switch_case_count; old_default = g_switch_default_label;\n    old_label = make_new_label_number(); uVar2 = 1;\n    for (n = 0; n < old_count; n++) if (rec[2 * n] < -0x80 || rec[2 * n] > 0x7f) uVar2 = 3;\n    fill_psd_record((psd *)&g_psd_scratch,OP_JUMP,\'\\x02\',\'\\0\',serial,filno,old_line,make_label_operand(old_label),(ea *)0x0,0,(char)CHAIN_SCRATCH_REG());\n    emit_psd_record((psd *)&g_psd_scratch,0);\n    uVar2 = uVar2 | CHAIN_JUMP_REGS(2); g_switch_cases = 0;\n    if (old_setting("GEN_OLD_JUMPREG") & 16384) g_last_chosen_reg = 3;\n  }\n  else if (use_compare_chain) {\n    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);\n  }\n'),
+    ('shcgen','generate_switch_statement','  if (use_compare_chain) {\n    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);\n  }\n','  if (use_compare_chain && old_setting("GEN_OLD_SWITCH") & 1) {\n    int *rec = (int *)g_switch_cases; int n;\n    old_line = uVar2; old_cases = g_switch_cases; old_count = g_switch_case_count; old_default = g_switch_default_label;\n    old_label = make_new_label_number(); uVar2 = 1;\n    for (n = 0; n < old_count; n++) if (rec[2 * n] < -0x80 || rec[2 * n] > 0x7f) uVar2 = 3;\n    fill_psd_record((psd *)&g_psd_scratch,OP_JUMP,\'\\x02\',\'\\0\',serial,filno,old_line,make_label_operand(old_label),(ea *)0x0,0,(char)(old_setting("GEN_OLD_SWITCH") & 4 ? 3 : CHAIN_SCRATCH_REG()));\n    emit_psd_record((psd *)&g_psd_scratch,0);\n    uVar2 = uVar2 | (old_setting("GEN_OLD_SWITCH") & 4 ? 8 : CHAIN_JUMP_REGS(2)); g_switch_cases = 0;\n    if (old_setting("GEN_OLD_JUMPREG") & 16384) g_last_chosen_reg = 3;\n  }\n  else if (use_compare_chain) {\n    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);\n  }\n'),
     # 2: so does the jump through a table
     ('shcgen','generate_switch_statement','  else {\n    uVar2 = emit_switch_jump_table(serial,sw);\n  }\n','''  else if (old_setting("GEN_OLD_SWITCH") & 2) {
     old_table = 1; old_min = g_switch_min_case; old_max = g_switch_max_case;
     old_line = uVar2; old_cases = g_switch_cases; old_count = g_switch_case_count; old_default = g_switch_default_label;
     old_label = make_new_label_number(); uVar2 = 3;
-    fill_psd_record((psd *)&g_psd_scratch,OP_JUMP,'\\x02','\\0',serial,filno,old_line,make_label_operand(old_label),(ea *)0x0,0,(char)CHAIN_SCRATCH_REG());
+    fill_psd_record((psd *)&g_psd_scratch,OP_JUMP,'\\x02','\\0',serial,filno,old_line,make_label_operand(old_label),(ea *)0x0,0,(char)(old_setting("GEN_OLD_SWITCH") & 8 ? 3 : CHAIN_SCRATCH_REG()));
     emit_psd_record((psd *)&g_psd_scratch,0);
     g_switch_cases = 0;
   }
@@ -763,11 +764,13 @@ LAB_0040dfd7:
   return uses_memory;"""),
     # PEP_OLD_POOL 1: the 1994 compiler writes its constants much sooner. The limits are the known ones, but the one for words
     # holds for longs too, and a routine's start and end, a return, a constant and an access to the stack count for more. The sizes were
-    # solved for from where the library has its constants. PEP_POOL_BEGUN: what the file has before its first routine here.
+    # solved for from where the library has its constants. PEP_POOL_BEGUN: what the file has before its first routine here;
+    # PEP_POOL_EACH: before each routine, to measure one whose neighbours in its file are not known.
     ("shcpep", "decide_literal_pool_placement",
      """  local_4 = (uint)sVar1;""",
      """  local_4 = (uint)sVar1;
   { static int begun; if (!begun) { begun = 1; g_pool_carried_code_bytes = pool_size("PEP_POOL_BEGUN", g_pool_carried_code_bytes); } }     /* what the file has before its first routine */
+  { char *each = getenv("PEP_POOL_EACH"); if (each && op == OP_ENTER) g_pool_carried_code_bytes = atoi(each) - _g_pool_carried_literal_bytes; }     /* the same before each */
   if (old_setting("PEP_OLD_POOL")) {
     if (op == OP_ENTER) local_4 = 60;
     if (op == OP_EXIT) local_4 = 52;
