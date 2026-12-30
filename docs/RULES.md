@@ -35,7 +35,7 @@ From Sega's library:
   - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
     constants before it went
   - so is a block with `stc` or `ldc` in it, as `set_imask` makes (10 more routines, none worse)
-- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=473`, `GEN_OLD_LEFT=223`, `GEN_OLD_PICK=7839`): a tested value goes to r0; a scratch
+- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=473`, `GEN_OLD_LEFT=735`, `GEN_OLD_PICK=7839`): a tested value goes to r0; a scratch
   register that holds a known value is as good as an empty one; the left side of `a > b`, `a + b` and `a - b` gets its register first, and a product goes to the register of its left side; `*p` of
   a pointer variable is loaded into the register that held the address; the address of a call goes to r3 each time. The registers wanted for a value take turns as the others do, whatever they still hold
   (`GEN_OLD_RANK` 16 and 64). The spare register of a jump is picked as if none had been chosen before it (`GEN_OLD_JUMPREG=24320`).
@@ -91,13 +91,16 @@ From Sega's library:
 - **`set_imask(0)`** has its `or #0,r0` (`GEN_OLD_OR0=1`), 5.0 drops an `or` with 0. Both places in the game's main program have it.
 - `x * 10` is `(x << 1) + (x << 3)`, 5.0 has `(x + (x << 2)) << 1` (`GEN_OLD_MUL=1`).
 - **Variables in memory** are read again more often: at the last use, into another register (`GEN_OLD_RELOAD=1`), and as the value of an
-  assignment to them (`GEN_OLD_VALUE=3`). A shared value that is stored is computed in a scratch register and copied (`GEN_OLD_CHAIN=1`).
+  assignment to them (`GEN_OLD_VALUE=11`; but in `a = b = 1` with globals the register is used again). In `x->a = x->b = 1` with shorts
+  or chars the constant is copied to a second register, not read back (`PEP_OLD_COPY` 8). A shared value that is stored is computed in a scratch register and copied (`GEN_OLD_CHAIN=1`).
 - **A shared value as an argument** (`GEN_OLD_CHAIN` 8): in `f(p[0], p[0])` the value goes into a scratch register, is stored, and is copied to r5 and
   r4 (`mov.l @r12,r2 / mov.l r2,@(8,r15) / mov r2,r5 / jsr / mov r2,r4`); 5.0 loads it into r5 at once. Neither main nor the library has another case.
 - **`*x->p |= n`** (also `&=`, `^=`) takes r3 for the pointer whatever was used last (`GEN_OLD_PICK` 2048): 34 of 34 in the game. `x->m |= n` doesn't do
   this in the library.
-- **A 32-bit product by a constant** is `mul.l`, also of a short (`GEN_MUL_L=5`). `muls.w` with a constant is always a 16-bit one, such as the index of an
-  array of structs: an `exts.w` follows it.
+- **A 32-bit product by a constant** is `mul.l`, also of a short (`GEN_MUL_L=13`). `muls.w` with a constant is always a 16-bit one, such as the index of an
+  array of structs or any product cast to a short: an `exts.w` follows it.
+- **`(x >> 20) + 16`**: a number added to a long shifted right by 16 to 23 goes to another scratch register, `exts.w r3,r2 / add #16,r2`
+  (`GEN_OLD_LEFT` 512). 72 of 72 in the game.
 - An unsigned value from memory is extended before it is tested (`GEN_OLD_TEST=1`), and what r0 holds is forgotten at a conditional branch
   (`PEP_R0_FORGET=3`).
 - `x |= 32` on a field out of reach doesn't use r0 as the index when `or` needs it (`GEN_OLD_MEMBER=1`).
@@ -140,7 +143,7 @@ From Panzer Dragoon itself, tried on the library after that:
 - Where the scheduler's 32 entries are full in the middle of a block (`ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`), the last instruction that sets T, and all behind it,
   stay as they are; the rest is scheduled, counting the address 2 too high if nothing in the 32 could be moved.
 - A scratch register that holds what was just saved on the stack is not as good as an empty one (`GEN_OLD_RANK=217`). The library agrees.
-- What is read by `*p++` and stored at once goes through r1, also where `exts` or `extu` makes the next value in the old register; a load from the stack doesn't keep its register in use (`PEP_OLD_COPY=3`).
+- What is read by `*p++` and stored at once goes through r1, also where `exts` or `extu` makes the next value in the old register; a load from the stack doesn't keep its register in use (`PEP_OLD_COPY=11`).
 - Signed `/ 2` is done in place, `/ 4` and up call `_divls` (`GEN_OLD_DIV=1`). A jump table's dispatch stands behind the cases (`GEN_OLD_SWITCH=3`).
 - The jump from a `switch` to its comparisons keeps r3 free for itself, not r1 (`GEN_OLD_SWITCH=7`). It shows when a variable dies there: one that
   was given a saved register moves to the lowest scratch register that is free for its whole life, so `while ((what = *p++) != 0) switch (what)` is

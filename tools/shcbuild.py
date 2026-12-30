@@ -105,7 +105,7 @@ OLD=[
 """),
     # GEN_OLD_LEFT, operators with both sides in memory: the left side is loaded first and gets the first register.
     # 1: == != < <= > >=; 2: + (not -); 4: *; 8: & | ^; 16: << by a variable; 32: both copies are noted as known, not only the first; 64: -;
-    # 128: a product goes to the register of its left side; 256: and the right side stays known
+    # 128: a product goes to the register of its left side; 256: and the right side stays known; 512: see below
     ('shcgen','generate_operator_by_template','// entry: 00422180',"""static void left_first(unsigned a, int both) {
   tmpl_header *t = (tmpl_header *)SD(a); tmpl_entry *e = t->entries; unsigned short k; int i;
   k = e[0].opnd[0]; e[0].opnd[0] = e[1].opnd[0]; e[1].opnd[0] = k;
@@ -182,6 +182,19 @@ static int always_first(bblock *b) {
     ('shcmdl','choose_const_dominator',"        *(int *)((int)cdata + 0x18) = use[2];\n","        *(int *)((int)cdata + 0x18) = use[2];\n        if (old_setting(\"MDL_OLD_START\") & 2 && *(short *)reg->chain != 4 && *(short *)reg->chain != 1) *(il_node **)((int)cdata + 0x18) = old_start(dom, (il_node *)use[2]);\n"),
     # PEP_OLD_EXT, what isn't done: 1: a second extension dropped; 2: an extension before a narrow store dropped; 4: post-increments put off
     ('shcpep','delete_redundant_extensions','\n  \n  blocked = false;\n','\n  \n  if (old_setting("PEP_OLD_EXT") & 1) return 0;\n  blocked = false;\n'),
+    # PEP_OLD_COPY 8: a constant stored as a char or a short and loaded again is copied, as a long is
+    ('shcpep','delete_store_load_pairs','// entry: 0040c370\n',"""static int stores_constant(code_node *node, psd *store) {
+  psd *p, *from = 0; uchar reg = store->ea1->base;
+  if (!(old_setting("PEP_OLD_COPY") & 8) || (store->flg & 3) == 3) return 0;
+  for (p = node->psd; p && p != store; p = find_next_psd_record(node,p)) if (record_changes_register(p,reg) == 1) from = p;
+  return p && from && from->op == OP_MOVI && from->ea1 && (from->ea1->type & 0x1f) == 7;
+}
+// entry: 0040c370
+"""),
+    ('shcpep','delete_store_load_pairs','(((store_rec->flg & 3U) == 2 && ','((((store_rec->flg & 3U) == 2 || store_rec->ea1 && (store_rec->ea1->type & 0x1f) == 1 && stores_constant(node,store_rec)) && '),
+    ('shcpep','delete_store_load_pairs','            else {\n              uVar1 = record_changes_register(later_rec,reg);\n','            else {\n              if (old_setting("PEP_OLD_COPY") & 8 && (store_rec->flg & 3U) != 2 && op == OP_ADD && later_rec->ea1 && (later_rec->ea1->type & 0x1f) == 7 && later_rec->ea1->disp == 0 && !later_rec->ea1->labels) { delete_psd_record(later_rec); goto LAB_0040c6d6; }\n              uVar1 = record_changes_register(later_rec,reg);\n'),
+    ('shcpep','delete_store_load_pairs','              new_ea = copy_ea(store_rec->ea1);\n','              later_rec->flg = later_rec->flg & ~3 | 2;\n              new_ea = copy_ea(store_rec->ea1);\n'),
+    ('shcpep','delete_store_load_pairs','((bVar3 & 3) != 2)) goto','((bVar3 & 3) != (store_rec->flg & 3U))) goto'),
     ('shcpep','delete_extensions_before_narrow_stores','\n  \n  call_mode = 0;\n','\n  \n  if (old_setting("PEP_OLD_EXT") & 2) return 0;\n  call_mode = 0;\n'),
     ('shcpep','defer_post_increments','\n  \n  do {\n','\n  \n  if (old_setting("PEP_OLD_EXT") & 4) return 0;\n  do {\n'),
     # MDL_OLD_CAST, what isn't done: 1: operations made narrower; 2: the same for x op= y; 4: bit tests on chars; 8: conversions simplified
@@ -697,6 +710,18 @@ static void old_table(gen_node *n) {      /* an address that is a number or a sy
   }
 }
 // entry: """),
+    # GEN_OLD_LEFT 512: a number added to `x >> 16` to `x >> 23` goes to a register of its own
+    ('shcgen','generate_operator_by_template',"LAB_00423356:\n","LAB_00423356:\n  if (left_opnd->desc->opnd_class == '\\0' && fresh_sum(node)) { left_opnd->desc->opnd_class = '\\x01'; reselect = 1; }\n"),
+    ('shcgen','generate_operator_by_template','extern int old_tables;\n',"""static int fresh_sum(gen_node *n) {
+  gen_node *s = n->child, *c;
+  if (!(old_setting("GEN_OLD_LEFT") & 512) || n->op != IL_ADD || !s || !s->next || s->next->op != IL_CONST) return 0;
+  while (s->op == IL_CAST && s->child) s = s->child;
+  if (s->op != IL_SR || !(c = s->child->next) || c->op != IL_CONST) return 0;
+  if ((s->desc->value.type & 0x1f) != 1 || (unsigned char)s->desc->value.base > 3) return 0;
+  return c->desc->value.disp >= 16 && c->desc->value.disp < 24;
+}
+extern int old_tables;
+"""),
     ('shcgen','generate_operator_by_template',"\n  RIGHT_FIRST_DROP_PENDING();","\n  if (old_setting(\"GEN_OLD_TABLE\")) old_table(node);\n  RIGHT_FIRST_DROP_PENDING();"),
     # GEN_OLD_JUMPREG 32: nor does the one of a conditional branch
     ("shcgen", "prepare_comparison_node",
@@ -724,14 +749,20 @@ static void old_table(gen_node *n) {      /* an address that is a number or a sy
         if (slot->u.lreg == -(short)lreg && (slot->flags & 0x40) == 0 && (int)node->symx == slot->value && slot->type == type) { g_last_chosen_reg = (char)reg; break; }
       }
     return -1;"""),
+    # GEN_MUL_L 8: a product that is made a short or a char is still muls.w
+    ('shcgen','mul_fits_16bit_multiply','(shcgen_knob_mul_l() & 1) ? 0','(shcgen_knob_mul_l() & 1 && !cut_product(node)) ? 0'),
+    ('shcgen','mul_fits_16bit_multiply','// entry: 00421ea0\n','int cut_product(gen_node *n) { n = n->parent; return shcgen_knob_mul_l() & 8 && n && n->op == IL_CAST && (n->type & 0xf8) == 8; }\n// entry: 00421ea0\n'),
+    ('shcgen','prepare_cast_node','(shcgen_knob_mul_l() & 4) ? 0','(shcgen_knob_mul_l() & 4 && !cut_product(node->parent)) ? 0'),
+    ('shcgen','prepare_cast_node','// entry: 004037e0\n','extern int cut_product(gen_node *n);\n// entry: 004037e0\n'),
     # GEN_OLD_VALUE: the value of (v = m), where m isn't in a register, is v, read again, not the scratch register it went through:
-    # 1: m in memory, 2: m a constant; 4: not in u = v = m
+    # 1: m in memory, 2: m a constant; 4: not in u = v = m; 8: in u = v = constant, with v a variable by itself and not on the stack,
+    # it is the register
     ("shcgen", "generate_assign_node",
      """LAB_0040dfd7:
   if (left_reg_handed_over) {""",
      """  if (node->parent && node->desc->usage != 0 && node->desc->tmpl && node->desc->tmpl->result == 3 && ((right->desc->value).type & 0x1f) != 1 &&
       ((left->desc->value).type & 0x1f) != 1 && old_setting("GEN_OLD_VALUE") & (right->op == IL_CONST ? 2 : 1) &&
-      !(old_setting("GEN_OLD_VALUE") & 4 && node->parent->op == IL_ASSIGN)) {
+      !(old_setting("GEN_OLD_VALUE") & (right->op == IL_CONST && left->op == IL_ID && (left->desc->value).base != 15 && (left->desc->value).base != 'l' ? 12 : 4) && node->parent->op == IL_ASSIGN)) {
     ea *from = left->desc->mem_ea;
     if (!from || !(from->type & 0x1f)) from = &left->desc->dest;
     if (!(from->type & 0x1f)) from = left->desc->flags2 & 8 ? &g_ea_pop : &left->desc->value;
