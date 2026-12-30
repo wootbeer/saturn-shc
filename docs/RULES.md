@@ -17,7 +17,8 @@ A rule that helps one routine and harms two is the wrong rule: the cause is else
 
 ## The rules
 From Sega's library:
-- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=133622`, `ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=3`). `shcfit.py order` takes the blocks that have the same instructions as
+- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=395766`, `ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`, `ASM_OLD_RESULT=3`,
+  `ASM_OLD_KEEP=6`). `shcfit.py order` takes the blocks that have the same instructions as
   Sega's: 1274 of 1367 are in the same order. Those looked at come to the scheduler in another order. The rules:
   - at an address divisible by 4 anything may come, at the others no access to memory; so a routine must be compared where the
     library has it, modulo 4. 5.0 wants an access to memory at the first
@@ -25,6 +26,9 @@ From Sega's library:
   - a load from the literal pool is an access to memory and stays behind a store. 5.0 has an exception for it
   - the comparison before `bt` or `bf` stays last, and so does `dt` (131072 of `ASM_OLD_ISSUE`): 17 of 17 in the game's C
   - a block that runs into a label, or ends in `jmp` or `bra`, is left as it is
+    from its last comparison or shift on (`ASM_OLD_KEEP=6`); what stands before that is scheduled. Without one, all of it stays
+  - what a shift makes isn't used by the next instruction if there is another one, as with a loaded register (`ASM_OLD_RESULT=3`)
+  - `add #n,r15` that frees the stack frame is taken for an access to memory (262144 of `ASM_OLD_ISSUE`)
   - it sees 31 instructions at once, 5.0 sees 32
   - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
     constants before it went
@@ -61,7 +65,7 @@ From Sega's library:
   takes the second one for an immediate that costs nothing (`and #4,r0 / cmp/eq #4,r0`). The game has 30 of the first kind and 3 of
   the second, as the atolm project (Panzer Dragoon Saga) counted before us. DMA: 0.733 to 0.881 with this rule alone. Only the same constant counts:
   `(x & 15) == 1` compares with an immediate (four routines of the game, and `GFS_Fread` goes from 0.91 to 0.98).
-- **Slots** (`PEP_OLD_SLOT=5`): nothing from behind the `if` is put into the slot of its `bt.s` or `bf.s`, and no store through `gbr` into the slot of a jump.
+- **Slots** (`PEP_OLD_SLOT`, 1 and 4): nothing from behind the `if` is put into the slot of its `bt.s` or `bf.s`, and no store through `gbr` into the slot of a jump.
 - `x &= c` and `x |= c` on a field out of reach load the constant first and then the r0 of `@(r0,rN)` (`PEP_OLD_CONST=3`): 27 of 28 in
   Sega's libraries.
 - **Whole passes are missing**: nothing computed in one block is used in another (`MDL_OLD_GCSE=15`), and a loop that runs once stays a loop
@@ -92,11 +96,29 @@ From Sega's library:
 - An unsigned value from memory is extended before it is tested (`GEN_OLD_TEST=1`), and what r0 holds is forgotten at a conditional branch
   (`PEP_R0_FORGET=3`).
 - `x |= 32` on a field out of reach doesn't use r0 as the index when `or` needs it (`GEN_OLD_MEMBER=1`).
-- **Where the constants are written** (`PEP_OLD_POOL=3`): this alone took the routines with the same bytes from 57 to 223. The compiler adds up what the
-  code since the last constants may come to, and at a jump that passes 462 bytes it writes them behind the jump before. That rule and that
-  limit are 5.0's. The old one has the limit for longs too, estimates more, and counts a constant each time it is used. Its sizes were
-  fitted, not read anywhere: a start is 58, an exit 50, a return 23 or 19, a local 6 more than 5.0's, an address on the stack 1 more, a constant about 6 in all.
-  One wrong decision moves all that follow in the file. **The sizes are the least sure thing here**: 1 or 2 more or less gives 180 to 220.
+- **Where the constants are written** (`PEP_OLD_POOL=3`): the compiler adds up what the code since the last constants may come to, and at a
+  jump that passes 462 bytes it writes them behind the jump before. That rule and that limit are 5.0's. The old one has the limit for
+  longs too, and counts a constant each time it is used. Its sizes, in bytes:
+
+  | what | size |
+  |---|---|
+  | a routine's start | 60 |
+  | its end | 52 |
+  | a return before the end | 24 |
+  | a constant | 4, and its own size again if it is written: 4, 6 or 8 |
+  | an access to a local | 8 |
+  | the address of a local | 2, 4 or 6: 2 more than 5.0's |
+  | a call; a jump; a conditional jump | 10; 10; 14, as in 5.0 |
+  | anything else | 2, as in 5.0 |
+
+  They weren't read anywhere but solved for: each jump of the library tells whether the sum before it is over 462 or not, about 950 times.
+  With this table 406 of 489 routines have all their constants in the right places, and to make any one of the sizes 1 or 2 more or less
+  gives fewer, in the library and in Panzer Dragoon. About 25 sums are still wrong, most by 2 to 8 bytes, so something small is
+  missing. One wrong decision moves all that follow in the file, and with them the addresses that the scheduler goes by: **a source file
+  must have all its routines, in their order, for the later ones to match.** `PEP_POOL_BEGUN=n` starts the sum at n, for a file whose
+  first routines aren't there yet.
+- A jump to where the equal ends of two blocks were joined: if r0 has held the constant that end begins with for longer, the second load of
+  it goes, and the jump's slot stays empty (8 of `PEP_OLD_SLOT=13`).
 - Two passes of the peephole stage didn't exist yet: the one that puts a copy into the operation after it, and the one that loads what
   is compared into r0 (`PEP_SKIP=12`; the second makes little difference, so it is less sure).
 - `ASM_SPECREG=1` isn't a difference of the old compiler but the way around a bug in 5.0 Release 26, Hitachi's own program included: it
@@ -109,8 +131,8 @@ From Panzer Dragoon itself, tried on the library after that:
 - It isn't quite the compiler of Sega's library: `*p++ = x` steps p before it stores, and `while (n--)` tests a copy (32 times in the game, the
   other form never; the library is the other way round). the profile `panzer` has this difference (`PEP_OLD_EXT=68`).
 - Two shifts don't wait for each other, though both set the T bit (`ASM_OLD_SHIFTS=1`).
-- Where the scheduler's 32 entries are full in the middle of a block (`ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=3`), the last instruction that sets T, and all behind it,
-  stay as they are; the rest is scheduled, counting the address 2 too high.
+- Where the scheduler's 32 entries are full in the middle of a block (`ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`), the last instruction that sets T, and all behind it,
+  stay as they are; the rest is scheduled, counting the address 2 too high if nothing in the 32 could be moved.
 - A scratch register that holds what was just saved on the stack is not as good as an empty one (`GEN_OLD_RANK=217`). The library agrees.
 - What is read by `*p++` and stored at once goes through r1; a load from the stack doesn't keep its register in use (`PEP_OLD_COPY=3`).
 - Signed `/ 2` is done in place, `/ 4` and up call `_divls` (`GEN_OLD_DIV=1`). A jump table's dispatch stands behind the cases (`GEN_OLD_SWITCH=3`).
@@ -125,7 +147,7 @@ From Panzer Dragoon itself, tried on the library after that:
 - `add #-1,r2 / mov.b r1,@r2` isn't joined into `mov.b r1,@-r2`: 13 of 13 in the game (`PEP_AUTOINC` 2).
 
 These were found in the game. None makes Sega's library worse; the rules for tables and for joined blocks take it from 329 to 333 routines,
-and the later ones to 350.
+and the later ones to 354.
 
 ## Not solved yet
 Still to do, each seen in one or more routines:

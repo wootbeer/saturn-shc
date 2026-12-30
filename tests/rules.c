@@ -103,3 +103,17 @@ void square(long *p) { p[2] = put_together(p[0] , p[0]) + put_together(p[1], p[1
 /* the pointer goes to r3 even where r3 was used last; a product by a constant is mul.l */
 typedef struct { short *flags; long far; short time; } Shot;
 void mark(Shot *s) { switch (s->time) { case 0: *s->flags |= 4; break; case 1: s->far = -94 * s->time; } }
+/* a jump to the joined ends has an empty slot where r0 already holds what they begin with */
+typedef struct { char far[200]; long first, second; } Far;
+extern Far *plane;
+void set_far(long which, long value)
+{
+    switch (which) {
+    case 1: plane->first = plane->first & 0xfff80000 | value; break;
+    case 2: plane->second = plane->second & 0xfff80000 | value; break;
+    case 3: plane->first = value; break;
+    case 4: plane->second = value; break;
+    }
+}
+/* what a shift makes isn't used by the next instruction if there is another */
+void shift(short *to, long a, long b, long c) { to[0] = (a >> 1) + 5; to[1] = b >> 1; to[2] = c; }

@@ -43,6 +43,7 @@ weighted by length. "Same code": the bytes can still differ, where a literal is 
 | + where the constants are written (all of `FIT` in `shcfit.py`) | 0.870 | 323 | 223 |
 | + what the game's own C showed (below) | 0.878 | 333 | 235 |
 | + tables, array elements, struct copies, loops that count down | 0.885 | 350 | 247 |
+| + the scheduler's kept blocks and shifts, the sizes that place the constants solved for | 0.885 | 354 | 247 |
 
 Part of the third step is better measuring, not a better compiler: literals are now recognised over a whole module.
 

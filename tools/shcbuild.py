@@ -31,6 +31,9 @@ OLD=[
     return 5;
   }
 """),
+    # ASM_OLD_KEEP, a block that is otherwise left as it is: 1: only from its first comparison or shift on; 2: from its last; 4: a shift counts
+    # although ASM_OLD_SHIFTS took its T bit away. What is before that is scheduled
+    # ASM_OLD_ISSUE 262144: adding to r15 is an access to memory
     # ASM_OLD_ISSUE, the scheduler's choice of the next instruction: 1: it does not wait for a loaded register; 2: at an
     # address divisible by 4 anything may come, not only an access to memory; 4: the comparison before a conditional
     # branch stays last; 8: after each instruction the search starts again from the first one;
@@ -70,7 +73,15 @@ OLD=[
     else if (last < (old_setting("ASM_OLD_WINDOW") ? old_setting("ASM_OLD_WINDOW") : 32) - 1 && op != OP_BRA && op != OP_BT && op != OP_BF && op != OP_BSR && op != OP_BT_S && op != OP_BF_S && op != OP_BSRF &&
              op != OP_BRAF && op != OP_JSR && op != OP_RTS && op != OP_RTE && op != OP_TRAPA && op != OP_B_ASM && op != OP_C_JMP) keep = old & 32;
     if (old & 128) for (k = 0; k <= last; k++) if (g_pipeline_window[k].rec.op == OP_STC || g_pipeline_window[k].rec.op == OP_LDC) keep = 1;
+    int whole = keep || old & 512;
     if (op == OP_BRA && old & 256 || old & 512) keep = 1;
+    if (keep && !whole && old_setting("ASM_OLD_KEEP")) {
+      int bra = old_setting("ASM_OLD_KEEP"), first = -1, final = -1;
+      for (k = 0; k < last; k++) if (g_pipeline_window[k].setreg[1] & g_register_bit_masks[0] || bra & 4 && (g_pipeline_window[k].rec.op == OP_SHAR || g_pipeline_window[k].rec.op == OP_SHLR || g_pipeline_window[k].rec.op == OP_SHLL || g_pipeline_window[k].rec.op == OP_SHAL)) { if (first < 0) first = k; final = k; }
+      if (bra & 1 && first >= 0) for (k = first; k < last; k++) { int q; for (q = 0; q < k; q++) if (q == k - 1 || k == first) add_pipeline_dependency_edge(q, k); }
+      if (bra & 2 && final >= 0) for (k = final; k < last; k++) { int q; for (q = 0; q < k; q++) if (q == k - 1 || k == final) add_pipeline_dependency_edge(q, k); }
+      if (first >= 0) keep = 0;
+    }
     if (keep) for (k = 0; k < last; k++) add_pipeline_dependency_edge(k, k + 1);
   }
   return;
@@ -278,6 +289,33 @@ static int always_first(bblock *b) {
     ('shcpep','retarget_result_to_copy_destination','int __cdecl retarget_result_to_copy_destination(code_node *node)','static psd *find_previous_old(code_node *node, psd *rec) {\n  psd *p = node->psd, *n;\n  while (p && (n = find_next_psd_record(node, p)) != rec) p = n;\n  return p;\n}\nint __cdecl retarget_result_to_copy_destination(code_node *node)'),
     # PEP_OLD_MERGE: blocks are joined again after the jumps to jumps are shortened, so the slot of the second one's jump is filled
     ('shcpep','optimize_current_node_list','    PEPPOST(5, optimize_flow_graph());\n','    PEPPOST(5, optimize_flow_graph());\n    if (old_setting("PEP_OLD_MERGE") & 2) delete_dead_labels_from_node_list();\n    if (old_setting("PEP_OLD_JUMP") & 256) { extern int old_last_branches; symbol *y;\n      old_last_branches = 1;\n      for (pcVar1 = g_current_node_list; pcVar1 != (code_node *)0x0; pcVar1 = pcVar1->next_block) if (pcVar1->labno) {\n        for (y = g_symbol_hash[pcVar1->labno % 0x3fd]; y && y->number != pcVar1->labno; y = y->hash_next);\n        if (y && y->label_psd && y->label_psd->op == OP_LABEL) delete_branch_to_next_label(y->label_psd); }\n      old_last_branches = 0; }\n    if (old_setting("PEP_OLD_MERGE") & 1) merge_fallthrough_blocks_and_drop_unused_labels();\n'),
+    # PEP_OLD_SLOT 8: a jump to where the equal ends of two blocks were joined, and that begins with @(r0,rN): if r0 has held its constant for
+    # longer, the second load of it goes, and the slot stays empty
+    ('shcpep','fill_branch_delay_slots',"""        slot_rec = find_previous_slot_candidate(list,slot_rec);
+        if (slot_rec == (psd *)0x0) goto LAB_00415c97;""",
+     """        if (old_setting("PEP_OLD_SLOT") & 8 && op == OP_JUMP && old_r0_held(list,rec,slot_rec)) goto LAB_00415c97;
+        slot_rec = find_previous_slot_candidate(list,slot_rec);
+        if (slot_rec == (psd *)0x0) goto LAB_00415c97;"""),
+    ('shcpep','fill_branch_delay_slots',"""static void old_const_first(code_node *n) {""",
+     """int pep_xj_label_was_made(short);
+static int old_uses_r0(ea *e) { return e != (ea *)0x0 && (e->type & 0x1f) == 9; }
+static int old_r0_held(code_node *list, psd *jump, psd *last) {
+  code_node *n; psd *r; short lab;
+  if (jump->ea1 == (ea *)0x0 || jump->ea1->labels == (label_ref *)0x0 || !pep_xj_label_was_made(lab = jump->ea1->labels->labno1)) return 0;
+  for (n = g_current_node_list; n != (code_node *)0x0 && n->labno != lab; n = n->next_block);
+  if (n == (code_node *)0x0) return 0;
+  for (r = n->psd; r != (psd *)0x0 && r->op == OP_LABEL; r = find_next_psd_record(n,r));
+  if (r == (psd *)0x0 || r->op != OP_MOV) return 0;
+  if (getenv("PEP_R0_LOG")) fprintf(stderr, "joined: %x %x last %d\\n", r->ea1 ? r->ea1->type : 0, r->ea2 ? r->ea2->type : 0, last ? old_imm(last) : -9);
+  if (!old_uses_r0(r->ea1) && !old_uses_r0(r->ea2) || last == (psd *)0x0) return 0;
+  if (old_imm(last) != 0) return 1;
+  for (r = find_previous_psd_record(list,last); r != (psd *)0x0; r = find_previous_psd_record(list,r)) {
+    if (old_imm(r) == 0) { if (r->ea1->disp != last->ea1->disp) return 0; delete_psd_record(last); return 1; }
+    if (r->ea2 != (ea *)0x0 && (r->ea2->type & 0x1f) == 1 && r->ea2->base == 0 || r->op == OP_CALL || r->op == OP_JSR || r->op == OP_BSR || r->op == OP_LABEL) return 0;
+  }
+  return 0;
+}
+static void old_const_first(code_node *n) {"""),
     # PEP_OLD_LEAVE: freeing the stack frame uses r15 only, not all memory, so a store may go behind the rts after it
     ('shcpep','add_epilogue_register_masks','      g_branch_defs_hi = g_branch_defs_hi | g_reg_mask_table[0x7f];\n      g_branch_uses_hi = g_branch_uses_hi | g_reg_mask_table[0x7f];\n','      if (old_setting("PEP_OLD_LEAVE") == 0) {\n      g_branch_defs_hi = g_branch_defs_hi | g_reg_mask_table[0x7f];\n      g_branch_uses_hi = g_branch_uses_hi | g_reg_mask_table[0x7f]; }\n'),
     # GEN_OLD_JUMPREG: the register kept for a jump that may turn out too far for bra doesn't count as the one chosen last. 1: the jump over
@@ -428,6 +466,16 @@ static int always_first(bblock *b) {
     ("shcasm", "commit_scheduled_pipeline_entry",
      """    g_pipeline_code_offset = g_pipeline_code_offset + '\\x04';""",
      """    g_pipeline_code_offset = g_pipeline_code_offset + (old_setting("ASM_OLD_ISSUE") & 4096 ? 2 : 4);"""),
+    # PHASE_LOG=file: and every choice it makes: the entry in the window, its operation, the address, the number of entries
+    ("shcasm", "commit_scheduled_pipeline_entry",
+     """  g_pipeline_window[index].next = -2;
+""",
+     """  g_pipeline_window[index].next = -2;
+  if (getenv("PHASE_LOG")) {
+    FILE *f = fopen(getenv("PHASE_LOG"), "a");
+    if (f) { fprintf(f, "  %d op %x at %x of %d\\n", index, g_pipeline_window[index].rec.op, g_pipeline_code_offset & 0xff, (int)(short)g_pipeline_window_last_index + 1); fclose(f); }
+  }
+"""),
     # PHASE_LOG=file: every address the scheduler gives a label, next to what it had counted
     ("shcasm", "commit_scheduled_pipeline_entry",
      """    g_pipeline_code_offset = (char)label_sym->value;""",
@@ -697,6 +745,7 @@ LAB_0040dfd7:
      """  {
     int old = old_setting("ASM_OLD_ISSUE"), op = g_pipeline_window[index].rec.op;
     ea *from = g_pipeline_window[index].rec.ea1, *to = g_pipeline_window[index].rec.ea2;
+    if (old & 262144 && op == OP_ADD && to && (to->type & 0x1f) == 1 && to->base == REG_R15 && from && from->disp > 0) return 1;
     if (old & 8192 && to && (to->type & 0x1f) == 3) return 0;
     if (old & 16384 && from && (from->type & 0x1f) == 4) return 0;
     if (old & 32768 && (op == OP_MUL || op == OP_MULS || op == OP_MULU)) return 0;
@@ -704,18 +753,19 @@ LAB_0040dfd7:
   }
   return uses_memory;"""),
     # PEP_OLD_POOL 1: the 1994 compiler writes its constants much sooner. The limits are the known ones, but the one for words
-    # holds for longs too, and what a routine's start and end, a return, a call and an access to the stack come to is put higher.
+    # holds for longs too, and a routine's start and end, a return, a constant and an access to the stack count for more. The sizes were
+    # solved for from where the library has its constants. PEP_POOL_BEGUN: what the file has before its first routine here.
     ("shcpep", "decide_literal_pool_placement",
      """  local_4 = (uint)sVar1;""",
      """  local_4 = (uint)sVar1;
+  { static int begun; if (!begun) { begun = 1; g_pool_carried_code_bytes = pool_size("PEP_POOL_BEGUN", g_pool_carried_code_bytes); } }     /* what the file has before its first routine */
   if (old_setting("PEP_OLD_POOL")) {
-    if (op == OP_ENTER) local_4 = pool_size("PEP_POOL_ENTER", 58);
-    if (op == OP_EXIT) local_4 = pool_size("PEP_POOL_EXIT", 50);
-    if (op == OP_RETURN) local_4 = pool_size("PEP_POOL_RETURN", 23) - (count_saved_registers((short)g_current_aux_index) < 2 ? 0 : 4);
-    if (op == OP_MOV_LOC) local_4 += pool_size("PEP_POOL_LOCAL", 6);
-    if (op == OP_MOVA_LC) local_4 += pool_size("PEP_POOL_LOCADR", 1);
-    if (op == OP_MOVI) local_4 += local_4 ? pool_size("PEP_POOL_MOVI", 0) + (rec->ea1->labels || (short)rec->ea1->disp != rec->ea1->disp ? pool_size("PEP_POOL_LONG", 0) :
-        (signed char)rec->ea1->disp != rec->ea1->disp ? pool_size("PEP_POOL_WORD", 3) : pool_size("PEP_POOL_BYTE", 3)) : pool_size("PEP_POOL_FOLDED", 6);
+    if (op == OP_ENTER) local_4 = 60;
+    if (op == OP_EXIT) local_4 = 52;
+    if (op == OP_RETURN) local_4 = count_saved_registers((short)g_current_aux_index) < 2 ? 24 : 20;
+    if (op == OP_MOV_LOC) local_4 = 8;
+    if (op == OP_MOVA_LC) local_4 += 2;
+    if (op == OP_MOVI) local_4 = 4;
   }"""),
     ("shcpep", "decide_literal_pool_placement",
      """(iVar2 = PEPK(LIM_L, 0x3fc), g_pool_segment""",
@@ -737,6 +787,18 @@ uint __cdecl decide_literal_pool_placement(psd *rec,FILE *lit_out)
      """  if (old_setting("PEP_OLD_POOL") & 2) return 0;
   found = 0;
   hash = value;"""),
+    # ASM_OLD_RESULT, whose result the next instruction doesn't use if there is another one, as with a loaded register: 1: a shift by one;
+    # 2: the other shifts; 4: an addition; 8: any other that works on registers alone; 16: only where the next address isn't a multiple of 4
+    ("shcasm", "commit_scheduled_pipeline_entry",
+     """    g_pipeline_load_result_regs[1] = 0;
+    g_pipeline_load_result_regs[0] = 0;
+  }""",
+     """    int old = old_setting("ASM_OLD_RESULT"), kind = op_code == OP_SHAL || op_code == OP_SHAR || op_code == OP_SHLL || op_code == OP_SHLR ? 1 :
+      op_code == OP_SHLL2 || op_code == OP_SHLR2 || op_code == OP_SHLL8 || op_code == OP_SHLR8 || op_code == OP_SHLL16 || op_code == OP_SHLR16 ? 2 : op_code == OP_ADD ? 4 : 8;
+    if (old & 16 && !((g_pipeline_code_offset ^ (old_setting("ASM_OLD_ISSUE") & 1024 ? 2 : 0)) & 3)) old = 0;
+    g_pipeline_load_result_regs[1] = old & kind ? g_pipeline_window[index].setreg[1] & ~g_register_bit_masks[0] : 0;
+    g_pipeline_load_result_regs[0] = old & kind ? g_pipeline_window[index].setreg[0] : 0;
+  }"""),
     # ASM_OLD_SHIFTS=1: that two shifts both set the T bit keeps neither behind the other, where nothing but a comparison's branch reads T
     ("shcasm", "build_pipeline_dependency_graph",
      """  g_pipeline_edge_count = 0;
@@ -759,10 +821,10 @@ uint __cdecl decide_literal_pool_placement(psd *rec,FILE *lit_out)
      """  last_index = (short)g_pipeline_window_last_index;
 """,
      """  last_index = (short)g_pipeline_window_last_index;
+  static int full, full_label;
   if (old_setting("ASM_OLD_FULL") & 1) {
-    static int full;
     if (full && g_pipeline_window[0].rec.op > OP_DUMMY_1C) g_pipeline_code_offset += 2;
-    full = last_index == 31;
+    full = last_index == 31; full_label = g_pipeline_window[0].rec.op < OP_DUMMY_1C;
   }
   if (old_setting("ASM_OLD_FULL") & 2 && last_index == 31) {
     psd_op op = g_pipeline_window[31].rec.op;
@@ -771,6 +833,11 @@ uint __cdecl decide_literal_pool_placement(psd *rec,FILE *lit_out)
       int k = 31;
       if (!g_pipeline_window_ends_block) while (k > 0 && !(g_pipeline_window[k].setreg[1] & g_register_bit_masks[0])) k--;
       else k = 0;
+      if (k && (old_setting("ASM_OLD_FULL") & 4 && full_label || old_setting("ASM_OLD_FULL") & 8)) full = 0;
+      if (getenv("PHASE_LOG")) {
+        FILE *f = fopen(getenv("PHASE_LOG"), "a");
+        if (f) { fprintf(f, "full: %d stays, first %x last %x\\n", k, g_pipeline_window[0].rec.op, op); fclose(f); }
+      }
       for (; k <= 31; k++) {
         g_pipeline_window[k].setreg[0] = g_pipeline_window[k].setreg[1] = 0xffffffff;
         g_pipeline_window[k].flags |= 0x4000;
