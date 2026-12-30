@@ -231,5 +231,7 @@ Still to do, each seen in one or more routines:
 - The place of a constant pool depends on every routine before it in the file. Before looking for a rule, see whether the file is the right one: a
   pool too early or too late, or a pair of instructions swapped near one, may only mean that a routine is missing in front, stands in the wrong
   order or belongs to another file. `bsr` or `jsr` to a near routine says which. In Panzer Dragoon, 28 routines came right to the byte that way.
+- Try a sum written out before an inlined helper: `a[0] * a[0] + a[1] * a[1]`. The argument of an inlined routine gets a place of its own,
+  which changes the registers around it.
 
 These are habits of Panzer Dragoon's programmers. The next game's will be others, but the same differences matter.
