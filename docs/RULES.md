@@ -35,7 +35,7 @@ From Sega's library:
   - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
     constants before it went
   - so is a block with `stc` or `ldc` in it, as `set_imask` makes (10 more routines, none worse)
-- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=473`, `GEN_OLD_LEFT=735`, `GEN_OLD_PICK=7839`): a tested value goes to r0; a scratch
+- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=473`, `GEN_OLD_LEFT=735`, `GEN_OLD_PICK=16031`): a tested value goes to r0; a scratch
   register that holds a known value is as good as an empty one; the left side of `a > b`, `a + b` and `a - b` gets its register first, and a product goes to the register of its left side; `*p` of
   a pointer variable is loaded into the register that held the address; the address of a call goes to r3 each time. The registers wanted for a value take turns as the others do, whatever they still hold
   (`GEN_OLD_RANK` 16 and 64). The spare register of a jump is picked as if none had been chosen before it (`GEN_OLD_JUMPREG=24320`).
@@ -97,6 +97,8 @@ From Sega's library:
   r4 (`mov.l @r12,r2 / mov.l r2,@(8,r15) / mov r2,r5 / jsr / mov r2,r4`); 5.0 loads it into r5 at once. Neither main nor the library has another case.
 - **`*x->p |= n`** (also `&=`, `^=`) takes r3 for the pointer whatever was used last (`GEN_OLD_PICK` 2048): 34 of 34 in the game. `x->m |= n` doesn't do
   this in the library.
+- **`p->x &= c` and `p->x |= c`** as a statement, with p a global pointer: p goes to r3, as if no register had been chosen before it
+  (`GEN_OLD_PICK` 8192). 4 of 4 in the game. With p in a register nothing changes; nor does it in `p->x &= c, y = 1`.
 - **A 32-bit product by a constant** is `mul.l`, also of a short (`GEN_MUL_L=13`). `muls.w` with a constant is always a 16-bit one, such as the index of an
   array of structs or any product cast to a short: an `exts.w` follows it.
 - **`(x >> 20) + 16`**: a number added to a long shifted right by 16 to 23 goes to another scratch register, `exts.w r3,r2 / add #16,r2`

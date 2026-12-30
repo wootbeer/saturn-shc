@@ -255,6 +255,7 @@ static int always_first(bblock *b) {
     ('shcgen','generate_operator_by_template','        iVar5 = operand_access_needs_r0(opnd_ea,left_opnd->type);\n        if (iVar5 != 0) {\n','        iVar5 = operand_access_needs_r0(opnd_ea,left_opnd->type);\n        if (iVar5 != 0 && !(old_setting("GEN_OLD_R0") & 64)) {\n'),
     # 2048: x |= n, x &= n, x ^= n start the choice of registers afresh, if x is reached by a pointer that is in memory itself: *t->p |= n
     ('shcgen','generate_statement_expression',"  initialize_node_descriptor_and_operand_slots(stmt);\n","""  initialize_node_descriptor_and_operand_slots(stmt);
+  if (old_setting("GEN_OLD_PICK") & 8192 && (stmt->op == IL_A_AND || stmt->op == IL_A_XOR || stmt->op == IL_A_OR) && stmt->child->op == IL_QUALIFY && stmt->child->child->op == IL_ASTER && stmt->child->child->child->op == IL_ID && stmt->child->child->child->lreg == 0) g_last_chosen_reg = -1;
   if (old_setting("GEN_OLD_PICK") & 2048 && (stmt->op == IL_A_AND || stmt->op == IL_A_XOR || stmt->op == IL_A_OR) && stmt->child->op == IL_ASTER && (stmt->child->child->op == IL_QUALIFY || stmt->child->child->op == IL_ASTER)) g_last_chosen_reg = -1;
 """),
     # GEN_OLD_BITS: a bit field is written by calling the library (_bfslu): 1: one in 32 bits; 2: any
