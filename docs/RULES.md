@@ -80,6 +80,9 @@ From Sega's library:
   worked out inside that sum (2): `mov.l @(12,r15),r5 / add #12,r5` at each use. A copy of that temporary, or it plus a number, isn't given one of a
   block's left-over registers either. A pointer the routine was given isn't meant: it gets its register
   as in 5.0. From seven enemy shots of the game; Sega's libraries come closer too (.8856 to .8863).
+- **Not a rule, but the C**: a pointer in a saved register though no call comes while it's used (`mov.l =drawn,r13`) is a variable that's copied to another
+  one, say `Drawn *e = d;` in a macro. The two are merged, and merged ones never get r4 to r7; 5.0 does the same. Giving saved registers to all
+  constants of some weight instead looked right in one routine and was wrong in another.
 - **`x & 128`** with a 32-bit x is `tst #128,r0`, and the 128 isn't kept in a register (`MDL_OLD_IMM` 128); 5.0 does so only up to 127.
 - **Slots** (`PEP_OLD_SLOT`, 1 and 4): nothing from behind the `if` is put into the slot of its `bt.s` or `bf.s`, and no store through `gbr` into the slot of a jump.
 - `x &= c` and `x |= c` on a field out of reach load the constant first and then the r0 of `@(r0,rN)` (`PEP_OLD_CONST=3`): 27 of 28 in
