@@ -35,7 +35,7 @@ From Sega's library:
   - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
     constants before it went
   - so is a block with `stc` or `ldc` in it, as `set_imask` makes (10 more routines, none worse)
-- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=473`, `GEN_OLD_LEFT=223`, `GEN_OLD_PICK=1695`): a tested value goes to r0; a scratch
+- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=473`, `GEN_OLD_LEFT=223`, `GEN_OLD_PICK=7839`): a tested value goes to r0; a scratch
   register that holds a known value is as good as an empty one; the left side of `a > b`, `a + b` and `a - b` gets its register first, and a product goes to the register of its left side; `*p` of
   a pointer variable is loaded into the register that held the address; the address of a call goes to r3 each time. The registers wanted for a value take turns as the others do, whatever they still hold
   (`GEN_OLD_RANK` 16 and 64). The spare register of a jump is picked as if none had been chosen before it (`GEN_OLD_JUMPREG=24320`).
@@ -153,6 +153,8 @@ From Panzer Dragoon itself, tried on the library after that:
   a value that is used for something else does go there.
 - `*p++` is loaded through a copy of p that is taken away later, so it still counts when the next register is picked, unless the value is only tested
   (`GEN_OLD_PICK` 8, 512 and 1024): `mov.b @r7+,r3 / tst r3,r3`.
+  If it is multiplied, the copy counts even when no register is free for it (4096), so `points[*p++]` starts in r2:
+  `mov.w @r14+,r2 / mov r2,r3 / shll2 r2 / shll2 r3`.
 - `add #-1,r2 / mov.b r1,@r2` isn't joined into `mov.b r1,@-r2`: 13 of 13 in the game (`PEP_AUTOINC` 2).
 
 These were found in the game. None makes Sega's library worse; the rules for tables and for joined blocks take it from 329 to 333 routines,
