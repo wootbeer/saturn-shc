@@ -59,4 +59,4 @@ being changed into the older one, a rule at a time. Rules of our own are in `shc
 the longest run first and can halve the score of a routine for one block that moved. It judged two of the rules above wrongly.
 
 ## A game
-Panzer Dragoon's main program, 588 routines written in C so far: 416 have the game's code, 274 of them to the byte (December 2026).
+Panzer Dragoon's main program, 595 routines written in C so far: 417 have the game's code, 276 of them to the byte (December 2026).
