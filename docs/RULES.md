@@ -134,7 +134,7 @@ From Sega's library:
   | its end | 52 |
   | a return before the end | 24 |
   | a constant | 4, and its own size again if it is written: 4, 6 or 8 |
-  | an access to a local | 8; a long read from the stack 10 in the game (`PEP_OLD_POOL=7`, in the profile `panzer`; the library is better without) |
+  | an access to a local | 8; a long read from the stack 10 in the game, but 8 while something is pushed (`PEP_OLD_POOL=263`: 4 and 256 on top of 3, in the profile `panzer`; the library is a little better with 8 everywhere) |
   | the address of a local | 2, 4 or 6: 2 more than 5.0's |
   | a call; a jump; a conditional jump | 10; 10; 14, as in 5.0 |
   | anything else | 2, as in 5.0 |
@@ -147,10 +147,10 @@ From Sega's library:
   first routines aren't there yet.
   `PEP_POOL_EACH=n` starts every routine at n: a way to see whether one is right but for its neighbours.
 
-- **Some files of a game may place them otherwise** (`PEP_OLD_POOL=31`: 8 and 16 on top of 7). 462 is then the limit only from a routine's start and where the
+- **Some files of a game may place them otherwise** (`PEP_OLD_POOL=287`: 8 and 16 on top of 263). 462 is then the limit only from a routine's start and where the
   code holds a 16-bit constant; else it is 5.0's 972. A 16-bit constant behind the last jump doesn't count if that jump was already past 462.
   In Panzer Dragoon it is so in two files, `gauge.c` and `passages.c`; `draw.c`, `collide.c` and `options.c` have 462 everywhere, and so has the library.
-  Why isn't known. A source file can say it itself, in a line `compiler: PEP_OLD_POOL=31`, which `match.py` reads.
+  Why isn't known. A source file can say it itself, in a line `compiler: PEP_OLD_POOL=287`, which `match.py` reads.
 - **An access to memory where the address isn't a multiple of 4** (`ASM_OLD_RESULT=99`: 32 and 64 on top of 3). It has to wait there, but not if everything
   else that is ready uses the register the last instruction put its result in: `mov #0,r7 / mov.l r2,@-r15 / mov r7,r6`. Not for a constant's load, nor if the
   access uses that register too, nor if it is only free now that the last instruction has read a register, nor behind a load or a branch.
