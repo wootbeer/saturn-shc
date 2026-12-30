@@ -45,6 +45,7 @@ weighted by length. "Same code": the bytes can still differ, where a literal is 
 | + tables, array elements, struct copies, loops that count down | 0.885 | 350 | 247 |
 | + the scheduler's kept blocks and shifts, the sizes that place the constants solved for | 0.885 | 354 | 247 |
 | + loads through `@(r0,rn)` | 0.885 | 351 | 247 |
+| + a store or load that goes first where the rest would wait for the last result | 0.886 | 354 | 248 |
 
 The last row has 3 fewer because it's counted better: since then "same code" also wants every jump to go to the same instruction. The rows
 above may each be a few too high; "same bytes" never was.
@@ -58,4 +59,4 @@ being changed into the older one, a rule at a time. Rules of our own are in `shc
 the longest run first and can halve the score of a routine for one block that moved. It judged two of the rules above wrongly.
 
 ## A game
-Panzer Dragoon's main program, 547 routines written in C so far: 397 have the game's code, 243 of them to the byte (December 2026).
+Panzer Dragoon's main program, 548 routines written in C so far: 401 have the game's code, 247 of them to the byte (December 2026).

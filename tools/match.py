@@ -6,6 +6,7 @@
   BASE      the address it is loaded to, such as 06004000
   SYMBOLS   lines "06005100 name"; # starts a comment. A name can also say where it is itself: sub_06005100, ram_06076AAC
   ROUTINE   shows it side by side, ours on the left
+  (a line "compiler: NAME=VALUE..." in the file: settings for it alone)
   +speed +nospeed +size +inline=12: how to compile; without one, what the file's line "shc: ..." says, or -speed
   NAME=VALUE, profile=NAME: settings of the compiler, see profiles.py
 
@@ -94,10 +95,13 @@ def prepare(folder,sources):
 OFF=set()          # routines that agree only when the scheduler takes them to be two bytes further
 
 
+GIVEN=set()     # what the command line sets
 def match(path,game,folder,env,opts=None,default=('-speed',)):
     """{name: (likeness, instructions, same code, same bytes, ours, the game's, address)}, or what the compiler says. After prepare()"""
     name=os.path.splitext(os.path.basename(path))[0].lower(); text=open(path,encoding='latin1').read(); where=game.where
     if opts is None: q=re.search(r'shc: (.*?)(?:\*/|\n)',text); opts=q[1].split() if q else list(default)
+    q=re.search(r'compiler: (.*?)(?:\*/|\n)',text)      # NAME=VALUE...: what is different for this file. The command line goes first
+    if q: env=dict(env,**{k:v for k,v in (x.split('=') for x in q[1].split()) if k not in GIVEN})
     opts=['-cpu=sh2','-optimize=1']+list(opts)+['-define=_SH']; at={}
     def look(o,n,a,z,g):
         x,b=ours(o,n,a,z,where,0); y=game.theirs(g)
@@ -135,6 +139,7 @@ def settings(a,profile):
         if x.startswith('profile='): profile=x[8:]
     if profile not in PROFILES: sys.exit('no such profile; there are: '+' '.join(PROFILES))
     env=dict(PROFILES[profile]); env.update(x.split('=',1) for x in a if '=' in x and x[0]!='+' and not x.startswith('profile='))
+    GIVEN.update(x.split('=',1)[0] for x in a if '=' in x)
     return env,['-'+x[1:] for x in a if x[0]=='+'] or None,[x for x in a if '=' not in x and x[0]!='+']
 
 

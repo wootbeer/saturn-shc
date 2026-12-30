@@ -60,6 +60,40 @@ OLD=[
   }
 """),
     ('shcasm','can_schedule_pipeline_entry_now',"uses_memory == 0)))))) {","uses_memory == 0 && !(old & 2))))))) {"),
+    # ASM_OLD_RESULT 32: where the address isn't a multiple of 4, an access to memory may come after all if everything else that is ready uses
+    # what the last instruction put in a register, and the access doesn't; 64: but not behind another access to memory
+    ('shcasm','can_schedule_pipeline_entry_now',"""    return 0;
+  }
+  return 1;
+}""","""    return old_turn(index, 0);
+  }
+  return old_turn(index, 1);
+}"""),
+    ('shcasm','can_schedule_pipeline_entry_now',"""// entry: 00416200""","""#include "ready_wave.h"
+unsigned asm_last_set, asm_last_used;
+static int uses_last(int k) {
+  return (asm_last_set & (g_pipeline_window[k].setreg[0] | g_pipeline_window[k].refreg[0])) != 0;
+}
+static int comes_first(int k) {      /* no constant, no r15 changed; and not only free now that the last instruction has read a register */
+  ea *from = g_pipeline_window[k].rec.ea1;
+  return pipeline_entry_uses_memory_stage(k) && g_pipeline_window[k].rec.op != OP_ADD && !(from && ((from->type & 0x1f) == 9 || (from->type & 0x1f) == 10)) &&
+         !uses_last(k) && !(asm_last_used & g_pipeline_window[k].setreg[0]);
+}
+static int old_turn(int index, int may) {
+  int k, n, waits = 0, memory = 0, old = old_setting("ASM_OLD_ISSUE");
+  if (!(old_setting("ASM_OLD_RESULT") & 32) || !((g_pipeline_code_offset ^ (old & 1024 ? 2 : 0)) & 3)) return may;
+  for (n = 0; n < READY_WAVE_COUNT((short)g_pipeline_window_last_index); n++)
+    if (k = READY_WAVE_INDEX(n), g_pipeline_window[k].count == 0 && g_pipeline_window[k].next == -1 && g_pipeline_window[k].rec.op != OP_DUMMY_00) {
+      psd_op op = g_pipeline_window[k].rec.op;
+      if (OP_BEND < op && op < OP_DUMMY_1C || op == OP_FLABEL || op == OP_CLABEL || op == OP_DLABEL || op == OP_C_JMP || op == OP_B_ASM) return may;
+      if (pipeline_entry_uses_memory_stage(k)) memory |= comes_first(k);
+      else if (!uses_last(k)) return may;
+      else waits = 1;
+    }
+  if (!waits || !memory) return may;
+  return comes_first(index);
+}
+// entry: 00416200"""),
     ('shcasm','compute_pipeline_operand_masks',"if ((((cur_entry->rec).ea1)->type & 0x1f) == 10) {",'if ((((cur_entry->rec).ea1)->type & 0x1f) == 10 && !(old_setting("ASM_OLD_ISSUE") & 16)) {'),
     ('shcasm','build_pipeline_dependency_graph',"""    }
   }
@@ -779,8 +813,12 @@ LAB_0040dfd7:
     # ASM_OLD_ISSUE, what isn't an access to memory for the scheduler's rule about addresses: 8192: @-r; 16384: @r+; 32768: a multiplication;
     # 65536: any store; 2097152: a load through @(r0,rn), unless what was taken just before it was an access or a constant's load
     ('shcasm','pipeline_entry_uses_memory_stage',"\n\nint __cdecl pipeline_entry_uses_memory_stage","\n\nint asm_last_memory;    /* what was taken last was an access to memory, or a constant's load */\nint __cdecl pipeline_entry_uses_memory_stage"),
-    ('shcasm','commit_scheduled_pipeline_entry',"\n\nint __cdecl commit_scheduled_pipeline_entry","\n\nextern int asm_last_memory;\nint __cdecl commit_scheduled_pipeline_entry"),
+    ('shcasm','commit_scheduled_pipeline_entry',"\n\nint __cdecl commit_scheduled_pipeline_entry","\n\nextern int asm_last_memory;\nextern unsigned asm_last_set, asm_last_used;\nint __cdecl commit_scheduled_pipeline_entry"),
     ('shcasm','commit_scheduled_pipeline_entry',"  op_code = g_pipeline_window[index].rec.op;\n","""  op_code = g_pipeline_window[index].rec.op;
+  asm_last_set = OP_BEND < op_code && op_code < OP_DUMMY_1C || op_code == OP_FLABEL || op_code == OP_CLABEL || op_code == OP_DLABEL || op_code == OP_C_JMP || op_code == OP_B_ASM ||
+    op_code == OP_BT || op_code == OP_BF || op_code == OP_BT_S || op_code == OP_BF_S || op_code == OP_BRA || old_setting("ASM_OLD_RESULT") & 64 && pipeline_entry_uses_memory_stage(index) ? 0 :
+    g_pipeline_window[index].setreg[0] & ~g_register_bit_masks[15];
+  asm_last_used = g_pipeline_window[index].refreg[0];
   { ea *q[2]; int k; q[0] = g_pipeline_window[index].rec.ea1; q[1] = g_pipeline_window[index].rec.ea2; asm_last_memory = 0;
     for (k = 0; k < 2; k++) if ((unsigned)q[k] > 0xffff) { int kind = q[k]->type & 0x1f; if (kind != 1 && kind != 5 && kind != 6 && kind != 7 && kind != 15 && kind != 16) asm_last_memory = 1; } }
 """),
@@ -799,6 +837,8 @@ LAB_0040dfd7:
   return uses_memory;"""),
     # PEP_OLD_POOL 1: the 1994 compiler writes its constants much sooner. The limits are the known ones, but the one for words
     # holds for longs too, and a routine's start and end, a return, a constant and an access to the stack count for more. The sizes were
+    # 8: in a routine, behind constants, the limit for longs is 5.0's, except from the routine's start and where there is a word; 16: a word behind the
+    # last jump doesn't count if that was past the limit; 32: it never does.
     # solved for from where the library has its constants. PEP_POOL_BEGUN: what the file has before its first routine here;
     # PEP_POOL_EACH: before each routine, to measure one whose neighbours in its file are not known.
     ("shcpep", "decide_literal_pool_placement",
@@ -807,7 +847,7 @@ LAB_0040dfd7:
   { static int begun; if (!begun) { begun = 1; g_pool_carried_code_bytes = pool_size("PEP_POOL_BEGUN", g_pool_carried_code_bytes); } }     /* what the file has before its first routine */
   { char *each = getenv("PEP_POOL_EACH"); if (each && op == OP_ENTER) g_pool_carried_code_bytes = atoi(each) - _g_pool_carried_literal_bytes; }     /* the same before each */
   if (old_setting("PEP_OLD_POOL")) {
-    if (op == OP_ENTER) local_4 = 60;
+    if (op == OP_ENTER) { local_4 = 60; if (old_setting("PEP_OLD_POOL") & 8) g_pool_segment_has_word = g_pool_carried_has_word = 1; }
     if (op == OP_EXIT) local_4 = 52;
     if (op == OP_RETURN) local_4 = count_saved_registers((short)g_current_aux_index) < 2 ? 24 : 20;
     if (op == OP_MOV_LOC) local_4 = old_setting("PEP_OLD_POOL") & 4 && rec->ea2 && (rec->ea2->type & 0x1f) == 1 && (rec->flg & 7) == 2 ? 10 : 8;     /* 4: a long read from the stack */
@@ -816,7 +856,7 @@ LAB_0040dfd7:
   }"""),
     ("shcpep", "decide_literal_pool_placement",
      """(iVar2 = PEPK(LIM_L, 0x3fc), g_pool_segment""",
-     """(iVar2 = old_setting("PEP_OLD_POOL") ? 0x1fe : PEPK(LIM_L, 0x3fc), g_pool_segment"""),
+     """(iVar2 = old_setting("PEP_OLD_POOL") && !(old_setting("PEP_OLD_POOL") & 8) ? 0x1fe : PEPK(LIM_L, 0x3fc), !(old_setting("PEP_OLD_POOL") & 16 && (old_setting("PEP_OLD_POOL") & 32 || (int)(g_pool_carried_code_bytes + _g_pool_carried_literal_bytes) > 0x1ce)) && g_pool_segment"""),
     ("shcpep", "decide_literal_pool_placement",
      """if (PEPK(FORCE_L, 0x3cc) < (int)""",
      """if ((old_setting("PEP_OLD_POOL") ? 0x1ce : PEPK(FORCE_L, 0x3cc)) < (int)"""),

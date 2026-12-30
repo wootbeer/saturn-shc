@@ -132,6 +132,15 @@ From Sega's library:
   must have all its routines, in their order, for the later ones to match.** `PEP_POOL_BEGUN=n` starts the sum at n, for a file whose
   first routines aren't there yet.
   `PEP_POOL_EACH=n` starts every routine at n: a way to see whether one is right but for its neighbours.
+
+- **Some files of a game may place them otherwise** (`PEP_OLD_POOL=31`: 8 and 16 on top of 7). 462 is then the limit only from a routine's start and where the
+  code holds a 16-bit constant; else it is 5.0's 972. A 16-bit constant behind the last jump doesn't count if that jump was already past 462.
+  In Panzer Dragoon it is so in two files, `gauge.c` and `passages.c`; `draw.c`, `collide.c` and `options.c` have 462 everywhere, and so has the library.
+  Why isn't known. A source file can say it itself, in a line `compiler: PEP_OLD_POOL=31`, which `match.py` reads.
+- **An access to memory where the address isn't a multiple of 4** (`ASM_OLD_RESULT=99`: 32 and 64 on top of 3). It has to wait there, but not if everything
+  else that is ready uses the register the last instruction put its result in: `mov #0,r7 / mov.l r2,@-r15 / mov r7,r6`. Not for a constant's load, nor if the
+  access uses that register too, nor if it is only free now that the last instruction has read a register, nor behind a load or a branch.
+
 - A jump to where the equal ends of two blocks were joined: if r0 has held the constant that end begins with for longer, the second load of
   it goes, and the jump's slot stays empty (8 of `PEP_OLD_SLOT=13`).
 - Two passes of the peephole stage didn't exist yet: the one that puts a copy into the operation after it, and the one that loads what
