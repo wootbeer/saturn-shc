@@ -67,6 +67,9 @@ From Sega's library:
   takes the second one for an immediate that costs nothing (`and #4,r0 / cmp/eq #4,r0`). The game has 30 of the first kind and 3 of
   the second, as the atolm project (Panzer Dragoon Saga) counted before us. DMA: 0.733 to 0.881 with this rule alone. Only the same constant counts:
   `(x & 15) == 1` compares with an immediate (four routines of the game, and `GFS_Fread` goes from 0.91 to 0.98).
+- **`if (++n > 5) n = 0;`**: that 5 doesn't count as a use when registers are given to constants, and is loaded for the test alone, even where a
+  register holds the same number (`MDL_OLD_IMM` 64). With `n > 5`, or a short n, it counts. From two menus of the game, 12 tests.
+- **`x & 128`** with a 32-bit x is `tst #128,r0`, and the 128 isn't kept in a register (`MDL_OLD_IMM` 128); 5.0 does so only up to 127.
 - **Slots** (`PEP_OLD_SLOT`, 1 and 4): nothing from behind the `if` is put into the slot of its `bt.s` or `bf.s`, and no store through `gbr` into the slot of a jump.
 - `x &= c` and `x |= c` on a field out of reach load the constant first and then the r0 of `@(r0,rN)` (`PEP_OLD_CONST=3`): 27 of 28 in
   Sega's libraries.
@@ -91,8 +94,9 @@ From Sega's library:
 - **`set_imask(0)`** has its `or #0,r0` (`GEN_OLD_OR0=1`), 5.0 drops an `or` with 0. Both places in the game's main program have it.
 - `x * 10` is `(x << 1) + (x << 3)`, 5.0 has `(x + (x << 2)) << 1` (`GEN_OLD_MUL=1`).
 - **Variables in memory** are read again more often: at the last use, into another register (`GEN_OLD_RELOAD=1`), and as the value of an
-  assignment to them (`GEN_OLD_VALUE=11`; but in `a = b = 1` with globals the register is used again). In `x->a = x->b = 1` with shorts
+  assignment to them (`GEN_OLD_VALUE=27`; but in `a = b = 1` with globals the register is used again). In `x->a = x->b = 1` with shorts
   or chars the constant is copied to a second register, not read back (`PEP_OLD_COPY` 8). A shared value that is stored is computed in a scratch register and copied (`GEN_OLD_CHAIN=1`).
+  That second register may be the one an address was in (`GEN_OLD_VALUE` 16): `mov.w r1,@(r0,r3) / mov r1,r3 / mov.w r3,@(r0,r2)`.
 - **A shared value as an argument** (`GEN_OLD_CHAIN` 8): in `f(p[0], p[0])` the value goes into a scratch register, is stored, and is copied to r5 and
   r4 (`mov.l @r12,r2 / mov.l r2,@(8,r15) / mov r2,r5 / jsr / mov r2,r4`); 5.0 loads it into r5 at once. Neither main nor the library has another case.
 - **`*x->p |= n`** (also `&=`, `^=`) takes r3 for the pointer whatever was used last (`GEN_OLD_PICK` 2048): 34 of 34 in the game. `x->m |= n` doesn't do
