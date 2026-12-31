@@ -239,4 +239,10 @@ Still to do, each seen in one or more routines:
 - Try both ways to declare what is handed on by its address: `extern T table[]; f(table);` and `extern T object; f(&object);`. The address is the same,
   the choice of what is kept in a register is not. One routine came right that way and three came nearer, of 177 tried.
 
+- Try a counter as an array of one, `short wait[1]`, where a value is counted down and set again. The number to store then goes to a register before the
+  address and the test uses another one. Four routines came right that way.
+- Give a table its size when it is known. `extern Shape t[7]` with a `char` index lets the compiler see how large the product gets, and it adds or
+  leaves out an `exts.b`. `extern Shape t[]` can't tell it.
+- Try `((long *)t)[0] = 0;` for a first member that is cleared when the address should be ready before the value.
+
 These are habits of Panzer Dragoon's programmers. The next game's will be others, but the same differences matter.
