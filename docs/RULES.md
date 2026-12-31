@@ -154,9 +154,11 @@ From Sega's library:
 - An unsigned value from memory is extended before it is tested (`GEN_OLD_TEST=1`), and what r0 holds is forgotten at a conditional branch
   (`PEP_R0_FORGET=3`).
 - `x |= 32` on a field out of reach doesn't use r0 as the index when `or` needs it (`GEN_OLD_MEMBER=1`).
-- **Where the constants are written** (`PEP_OLD_POOL=3`): the compiler adds up what the code since the last constants may come to, and at a
+- **Where the constants are written** (`PEP_OLD_POOL=6147`): the compiler adds up what the code since the last constants may come to, and at a
   jump that passes 462 bytes it writes them behind the jump before. That rule and that limit are 5.0's. The old one has the limit for
-  longs too, and counts a constant each time it is used. Its sizes, in bytes:
+  longs too, and counts an address each time it is used. A plain number is counted once between two jumps (2048), as 5.0 does with
+  addresses as well: `mov.w =0301,r1` in five statements is 5 * 4 + 2 bytes. Where there is no jump for so long that the constants must be written in the
+  middle of a statement, behind a jump of their own, that happens at 464 and not at 462 if there is a 16-bit one among them (4096). Its sizes, in bytes:
 
   | what | size |
   |---|---|
@@ -164,20 +166,20 @@ From Sega's library:
   | its end | 52 |
   | a return before the end | 24 |
   | a constant | 4, and its own size again if it is written: 4, 6 or 8 |
-  | an access to a local | 8; in the game a long read from the stack is 10, or 2 while something is pushed, and taking back what was pushed is 4 (`PEP_OLD_POOL=1799`: 4, 256, 512 and 1024 on top of 3, in the profile `panzer`; the library is a little better with 8 everywhere) |
+  | an access to a local | 8; in the game a long read from the stack is 10, or 2 while something is pushed, and taking back what was pushed is 4 (`PEP_OLD_POOL=7943`: 4, 256, 512 and 1024 on top of 6147, in the profile `panzer`; the library is a little better with 8 everywhere) |
   | the address of a local | 2, 4 or 6: 2 more than 5.0's |
   | a call; a jump; a conditional jump | 10; 10; 14, as in 5.0 |
   | anything else | 2, as in 5.0 |
 
   They weren't read anywhere but solved for: each jump of the library tells whether the sum before it is over 462 or not, about 950 times.
-  With this table 406 of 489 routines have all their constants in the right places, and to make any one of the sizes 1 or 2 more or less
-  gives fewer, in the library and in Panzer Dragoon. About 25 sums are still wrong, most by 2 to 8 bytes, so something small is
-  missing. One wrong decision moves all that follow in the file, and with them the addresses that the scheduler goes by: **a source file
+  With this table, and before 2048 and 4096 were known, 406 of 489 routines had all their constants in the right places, and to make any one of the sizes 1 or 2 more or less
+  gives fewer, in the library and in Panzer Dragoon. About 25 sums were still wrong, most by 2 to 8 bytes: the numbers
+  that were counted twice. One wrong decision moves all that follow in the file, and with them the addresses that the scheduler goes by: **a source file
   must have all its routines, in their order, for the later ones to match.** `PEP_POOL_BEGUN=n` starts the sum at n, for a file whose
   first routines aren't there yet.
   `PEP_POOL_EACH=n` starts every routine at n: a way to see whether one is right but for its neighbours.
 
-- **Some files of a game may place them otherwise** (`PEP_OLD_POOL=1823`: 8 and 16 on top of 1799). 462 is then the limit only from a routine's start and where the
+- **Some files of a game may place them otherwise** (`PEP_OLD_POOL=1823`: 8 and 16 on top of 1799, which is 7943 without 2048 and 4096). 462 is then the limit only from a routine's start and where the
   code holds a 16-bit constant; else it is 5.0's 972. A 16-bit constant behind the last jump doesn't count if that jump was already past 462.
   In Panzer Dragoon it is so in `gauge.c`; `draw.c`, `collide.c` and `options.c` have 462 everywhere, and so has the library.
   Why isn't known. A source file can say it itself, in a line `compiler: PEP_OLD_POOL=1823`, which `match.py` reads.
@@ -234,7 +236,7 @@ From Panzer Dragoon itself, tried on the library after that:
 - `add #-1,r2 / mov.b r1,@r2` isn't joined into `mov.b r1,@-r2`: 13 of 13 in the game (`PEP_AUTOINC` 2).
 
 These were found in the game. None makes Sega's library worse; the rules for tables and for joined blocks take it from 329 to 333 routines,
-and the later ones to 357.
+and the later ones to 358.
 
 ## Not solved yet
 Still to do, each seen in one or more routines:

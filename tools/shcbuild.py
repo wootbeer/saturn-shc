@@ -622,6 +622,28 @@ static int old_takes_place(il_node *n) {
 }
 // entry: '''),
     ('shcmdl','collect_register_candidate','  if (node != node->cmnexp) {\n','  if (node != node->cmnexp && !old_takes_place(node)) {\n'),
+    # PEP_OLD_JUMP 2048: when two equal ends are joined, the earlier one is rid of its repeated loads of a number into r0 and the later isn't
+    # yet: `case 0: x->n -= 6; break; case 6: x->n -= 30; break;` keeps a load in front of the common store
+    ('shcpep','find_block_with_common_tail','// entry: ','''static void old_clean_r0(code_node *block) {
+  psd *rec, *load = (psd *)0; code_node *node; int n;
+  if (!(old_setting("PEP_OLD_JUMP") & 2048)) return;
+  for (node = block; node; node = node->next) for (n = 0; n < 15; n++) {
+    rec = node->psd + n;
+    if (rec->op == OP_DUMMY || rec->op == OP_LINE) continue;
+    if (rec->op == OP_LABEL) { load = (psd *)0; continue; }
+    if (rec->op == OP_MOVI && rec->ea2->base == 0) {
+      if (load && operands_equal(rec->ea1, load->ea1) && !is_record_volatile(rec) && !is_movi_feeding_stack_add(node, rec) && rec->ea1->labels == (label_ref *)0) delete_psd_record(rec);
+      else load = rec;
+    }
+    else if (rec->op == OP_CALL || rec->op == OP_JSR || rec->op == OP_BSR || rec->op == OP_BSRF || rec->op == OP_TRAPA || record_changes_register(rec, 0)) load = (psd *)0;
+  }
+}
+// entry: '''),
+    ('shcpep','find_block_with_common_tail','             (g_common_tail_count =\n                   count_common_tail_records\n                             (g_current_block','             (old_clean_r0(pcVar1), g_common_tail_count =\n                   count_common_tail_records\n                             (g_current_block'),
+    ('shcpep','find_block_with_common_tail','              g_common_tail_count =\n                   count_common_tail_records(cur_block,pcVar1','              old_clean_r0(pcVar1);\n              g_common_tail_count =\n                   count_common_tail_records(cur_block,pcVar1'),
+    ('shcpep','find_block_with_common_tail','         (g_common_tail_count =\n               count_common_tail_records(pcVar1,cur_block','         (old_clean_r0(pcVar1), g_common_tail_count =\n               count_common_tail_records(pcVar1,cur_block'),
+    # PEP_OLD_POOL 4096: the constants are written without a jump at 464 where there is a 16-bit one, not at 462
+    ('shcpep','decide_literal_pool_placement','    else if (PEPK(FORCE_W, 0x1ce) < ','    else if ((old_setting("PEP_OLD_POOL") & 4096 ? 0x1d0 : PEPK(FORCE_W, 0x1ce)) < '),
     # GEN_OLD_SWITCH & 32: a switch over a known number, as in an inlined routine, goes straight to its case and compares nothing
     ('shcgen','generate_switch_statement','  generate_statement_expression(selector,0,0);\n','''  old_known = old_setting("GEN_OLD_SWITCH") & 32 && selector->op == IL_CONST; old_value = selector->val;
   if (!old_known) generate_statement_expression(selector,0,0);
@@ -1086,7 +1108,7 @@ uint __cdecl decide_literal_pool_placement(psd *rec,FILE *lit_out)
     ("shcpep", "find_pool_literal",
      """  found = 0;
   hash = value;""",
-     """  if (old_setting("PEP_OLD_POOL") & 2) return 0;
+     """  if (old_setting("PEP_OLD_POOL") & 2 && !(old_setting("PEP_OLD_POOL") & 2048 && !labels)) return 0;     /* 2048: plain numbers are, addresses not */
   found = 0;
   hash = value;"""),
     # ASM_OLD_RESULT, whose result the next instruction doesn't use if there is another one, as with a loaded register: 1: a shift by one;

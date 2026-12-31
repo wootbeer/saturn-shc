@@ -48,6 +48,7 @@ weighted by length. "Same code": the bytes can still differ, where a literal is 
 | + a store or load that goes first where the rest would wait for the last result | 0.886 | 354 | 248 |
 | + constants put into bit fields by their byte | 0.887 | 356 | 251 |
 | + jumps to a jump that stands alone (`GFS_Fread` gets shorter, and the constants of five behind it move) | 0.887 | 357 | 247 |
+| + numbers that are written once among the constants, and the limit of 464 (`SCL_SetColMixMode` 0.32 to the byte) | 0.888 | 358 | 248 |
 
 The last row has 3 fewer because it's counted better: since then "same code" also wants every jump to go to the same instruction. The rows
 above may each be a few too high; "same bytes" never was.
