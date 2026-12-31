@@ -122,7 +122,7 @@ def compile_(folder,name,env,opts,pads):
         for h in os.listdir(d):
             if not h.endswith('.c') or h==name+'.c': os.symlink(d+'/'+h,t+'/'+h)
         open(t+'/pads','w').write(''.join('%s %d\n'%q for q in pads.items() if q[1]))
-        try: r=subprocess.run((T.RUN+[T.SHC+'/shc.exe'] if os.path.exists(T.SHC+'/shc.exe') else [T.SHC+'/shc'])+opts+['-code=asmcode',name+'.c'],cwd=t,env=e,capture_output=True,timeout=2+turn+len(open(d+'/'+name+'.c','rb').read())//2000)
+        try: r=subprocess.run((T.RUN+[T.SHC+'/shc.exe'] if os.path.exists(T.SHC+'/shc.exe') else [T.SHC+'/shc'])+opts+['-code=asmcode',name+'.c'],cwd=t,env=e,capture_output=True,timeout=2+turn*(1+len(open(d+'/'+name+'.c','rb').read())//5000)+len(open(d+'/'+name+'.c','rb').read())//600)
         except subprocess.TimeoutExpired: why='hangs'; continue
         why=(r.stdout+r.stderr).decode("latin1"); why=" ".join(re.findall(r".*\([EF]\)[^\n]*",why)) or why[-300:]
         if os.path.exists(t+'/'+name+'.src'): break

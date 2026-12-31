@@ -37,7 +37,7 @@ From Sega's library:
   - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
     constants before it went
   - so is a block with `stc` or `ldc` in it, as `set_imask` makes (10 more routines, none worse)
-- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=1497`, `GEN_OLD_LEFT=735`, `GEN_OLD_PICK=16031`): a tested value goes to r0; a scratch
+- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=3545`, `GEN_OLD_LEFT=735`, `GEN_OLD_PICK=16031`): a tested value goes to r0; a scratch
   register that holds a known value is as good as an empty one; the left side of `a > b`, `a + b` and `a - b` gets its register first, and a product goes to the register of its left side; `*p` of
   a pointer variable is loaded into the register that held the address; the address of a call goes to r3 each time. The registers wanted for a value take turns as the others do, whatever they still hold
   (`GEN_OLD_RANK` 16 and 64). The spare register of a jump is picked as if none had been chosen before it (`GEN_OLD_JUMPREG=24320`).
@@ -227,6 +227,9 @@ From Panzer Dragoon itself, tried on the library after that:
 - What is read from memory and then multiplied by a constant that isn't a power of two doesn't go into the register its address was in either
   (`GEN_OLD_RANK` 1024): `mov.l @(16,r14),r2 / mov.l @(24,r2),r3 / mov r3,r2 / shll r3 / add r2,r3`, 9 of 9 in the game. With a power of two
   (`shll2 r2`) it does.
+- An index that is a member out of reach of the short form, in an address that is made in r0, `t->list[t->which]->kind`, goes through two registers
+  (`GEN_OLD_RANK` 2048): its address is made in r3 and it is read into r2: `mov.w =142,r3 / add r14,r3 / mov.b @r3,r2 / shll2 r2 / add #104,r0 /
+  mov.l @(r0,r2),r0`, 28 of 28 in the game. SHC 5.0 has it all in r3. The library has no such place, and nothing else in the game changes.
 - `x->n++;` or `x->n -= 6;` as a statement, with a `char` or `short` that is reached by `@(r0,rN)`: r0 counts as the register chosen last, so the
   value goes to r3, whatever came before (`GEN_OLD_LAST` 256). It showed most at a `case` that the one before runs into, and looked like a rule
   about labels first; as that it spoiled ten routines that were right.
