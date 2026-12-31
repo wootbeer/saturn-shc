@@ -46,6 +46,7 @@ weighted by length. "Same code": the bytes can still differ, where a literal is 
 | + the scheduler's kept blocks and shifts, the sizes that place the constants solved for | 0.885 | 354 | 247 |
 | + loads through `@(r0,rn)` | 0.885 | 351 | 247 |
 | + a store or load that goes first where the rest would wait for the last result | 0.886 | 354 | 248 |
+| + constants put into bit fields by their byte | 0.887 | 356 | 251 |
 
 The last row has 3 fewer because it's counted better: since then "same code" also wants every jump to go to the same instruction. The rows
 above may each be a few too high; "same bytes" never was.

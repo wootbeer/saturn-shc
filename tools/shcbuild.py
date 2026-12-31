@@ -315,7 +315,7 @@ static int always_first(bblock *b) {
   if (old_setting("GEN_OLD_PICK") & 2048 && (stmt->op == IL_A_AND || stmt->op == IL_A_XOR || stmt->op == IL_A_OR) && stmt->child->op == IL_ASTER && (stmt->child->child->op == IL_QUALIFY || stmt->child->child->op == IL_ASTER)) g_last_chosen_reg = -1;
 """),
     # GEN_OLD_BITS: a bit field is written by calling the library (_bfslu): 1: one in 32 bits; 2: any
-    ('shcgen','select_bit_field_assign_template','LAB_00430d66:\n  if (!found) {\n','LAB_00430d66:\n  if (old_setting("GEN_OLD_BITS") & 2 || old_setting("GEN_OLD_BITS") & 1 && ((node->type & 0xf8) == 0x10 || (node->type & 0xf8) == 0x18)) found = false;\n  if (!found) {\n'),
+    ('shcgen','select_bit_field_assign_template','LAB_00430d66:\n  if (!found) {\n','LAB_00430d66:\n  if (old_setting("GEN_OLD_BITS") & 2 || old_setting("GEN_OLD_BITS") & 1 && ((node->type & 0xf8) == 0x10 || (node->type & 0xf8) == 0x18)) found = false;\n  if (old_setting("GEN_OLD_BITS") & 4 && child->next && (child->next->op == IL_CONST || child->next->desc->opnd_class == 2) && node->desc->bit_offset % 8 + node->desc->bit_width < 9) { found = true; chosen = (tmpl_header *)&g_tmpl_aassgn016; }\n  if (!found) {\n'),
     # PEP_OLD_EXT, done once more when all of a block is there (5.0 does it before the block's last 15 records are joined to it):
     # 8: extensions before chars and shorts are stored; 16: extensions of what is extended already
     ('shcpep','load_next_code_node_list','  labno = head->labno;\n','  if (old_setting("PEP_OLD_EXT") & 16) delete_redundant_extensions(head);\n  if (old_setting("PEP_OLD_EXT") & 8) delete_extensions_before_narrow_stores(head);\n  labno = head->labno;\n'),

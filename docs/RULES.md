@@ -57,8 +57,11 @@ From Sega's library:
   (`GEN_OLD_R0=103`), and a value isn't made in r0 because it will be stored there: `or r3,r2 / extu.w r2,r2 / mov r2,r0 / mov.w r0,@(2,r14)`.
 - **Extensions** (`GEN_OLD_EXT=7`): chars and shorts are extended before they are compared or tested, and so is an int put into one, before
   it is stored. 5.0 leaves out all of these. One is dropped after all: that of r0 when r0 gets a constant next (`PEP_OLD_EXT=64`).
-- **Bit fields** (`GEN_OLD_BITS=1`): one in 32 bits is written by calling `_bfslu`, never by `or #4,r0`. Sega's libraries do that 239
+- **Bit fields** (`GEN_OLD_BITS=5`): one in 32 bits is written by calling `_bfslu`, never by `or #4,r0`. Sega's libraries do that 239
   times. A constant put into one counts as a use and is kept in a register (`MDL_OLD_IMM=4`): `mov #1,r13 / ... / mov r13,r0`.
+  A constant that isn't in a register goes in by its byte, with both `and` and `or` even for a single bit: `mov.b @r3,r0 / and #191,r0 /
+  or #64,r0 / mov.b r0,@r3`, and `or #0,r0` for 0 (4). 5.0 leaves out the one that does nothing. Found in Panzer Dragoon's first episode; then
+  `SCL_SetColMixMode` and `SCL_DisableBlur` of Sega's library came right too.
 - **The slot of `rts`** is filled over `add #4,r15` too (`PEP_OLD_LEAVE=1`). To 5.0 freeing the frame touches all memory.
 - **Constants kept in a register** (`MDL_OLD_ENTRY=4`) are loaded at the routine's entry, unless one block outside loops has all the uses, or each use
   is reached from their common block with no other way into it. 5.0 looks for the best place, such as the front of a loop.
@@ -200,7 +203,7 @@ From Panzer Dragoon itself, tried on the library after that:
 - `add #-1,r2 / mov.b r1,@r2` isn't joined into `mov.b r1,@-r2`: 13 of 13 in the game (`PEP_AUTOINC` 2).
 
 These were found in the game. None makes Sega's library worse; the rules for tables and for joined blocks take it from 329 to 333 routines,
-and the later ones to 354.
+and the later ones to 356.
 
 ## Not solved yet
 Still to do, each seen in one or more routines:
@@ -246,6 +249,9 @@ Still to do, each seen in one or more routines:
   address and the test uses another one. Four routines came right that way.
 - Give a table its size when it is known. `extern Shape t[7]` with a `char` index lets the compiler see how large the product gets, and it adds or
   leaves out an `exts.b`. `extern Shape t[]` can't tell it.
+- Try an inlined routine with a pointer that may be 0, `static void put(T *t, int a, long *from) { ... if (from) ... else ... }`, where 0 is handed
+  over: the test goes, the registers stay as if it were there. A macro with the same lines gives others.
+- Try a comma between two stores to fixed addresses: `*(short *)A = c, p->x = ...;`. The second address is then loaded before the first store.
 - Try the last `case` without its `break`, above all when an `if` in it ends with one: `if (x) { ...; break; }` and then the closing brace.
 - Try a limit that is used twice as a local value, `long near = 128;`, and turn the order of two such declarations round.
 - Try `if (a) x = a; else x = b;` where `x = a ? a : b;` is nearly right.
