@@ -82,6 +82,14 @@ From Sega's library:
   twice with no `bra` in front, `for (i = 9; i >= 0; i--)` twice with one. From `init_06097360`, exact by it, `init_06095720` and `end_0609605E` of
   the second episode; `clip_06026AA8` went from .51 to .81 and `lean_rider` from .45 to .65. `find_hit_a` (12 rounds, an `if` inside) and
   `break_0601B748` (a `short`, 4 rounds) show the two limits. No routine that matched is lost.
+- **Writing through a pointer that is in memory itself** (`GEN_OLD_INDEX` 64): in `p->at[0][1] = v` the pointer is loaded and
+  the 4 added to it first, `mov.l @(4,r14),r3 / add #4,r3 / ... / mov.l r2,@r3`. 5.0 writes `mov.l r2,@(4,r3)`. Only for arrays, only in front of `=`, `+=` and their like: a
+  structure's member, `p->a->y = v`, is written with the distance, and so is what is read. The game's second episode has it 13 times, in the routines
+  that move lines of points, and its first never writes that way.
+- **Copying from memory to memory** (`GEN_OLD_R0` 128): `*a = *b` never loads the value into the register that holds `b`, though it is
+  free from then on: `mov.l @r15,r3 / mov.l @(36,r3),r1 / mov.l r1,@(12,r2)`. 5.0 does load it there where `b` is an array's element. In the game's
+  main program and first two episodes the value goes to another register in all 196 places. Only for whole words, and not where one value is given to two places at
+  once.
 - **An element's address in a loop** (`MDL_OLD_IV` 2048, in the profile `panzer`) is stepped by itself only if the table has a name or a fixed address, as
   `places[i].at`. In `t->bodies[i]`, where a variable points to what holds the table, only `i * 4` is stepped, and added to the address each time. From
   `end_060977A8`, exact by it, `set_colours_06013FD8` and `lean_rider`; `draw_0609A838` and `add_06093D5C` have the other case. For the library it makes no
@@ -249,7 +257,7 @@ From Panzer Dragoon itself, tried on the library after that:
 - The jump from a `switch` to its comparisons keeps r3 free for itself, not r1 (4 of `GEN_OLD_SWITCH=23`). It shows when a variable dies there: one that
   was given a saved register moves to the lowest scratch register that is free for its whole life, so `while ((what = *p++) != 0) switch (what)` is
   `mov.l @r4+,r1 / tst r1,r1 / ... / mov r1,r0`. With the jump keeping r1, it was r2. One routine of the library is nearer to it, none further.
-- A table's address is never put into r0 to read `@(r0,index)`: it is added to the index. No case in the whole game (`GEN_OLD_INDEX=59`).
+- A table's address is never put into r0 to read `@(r0,index)`: it is added to the index. No case in the whole game (`GEN_OLD_INDEX=123`).
 - `f->at[2] = hit[2]`, with `hit` kept on the stack and the target too far off for `@(n,rN)`: the read's `add #8,r2` stays an instruction of its own
   (32 of `GEN_OLD_INDEX`). A later stage joins it to `mov.l @(8,r2),r1`, also where r2 is loaded from the stack next (`PEP_OLD_FOLD=1`; 5.0 takes
   that load for a use of r2), but not at the end of a block, and there the game has the two apart.
@@ -277,7 +285,7 @@ From Panzer Dragoon itself, tried on the library after that:
 - `add #-1,r2 / mov.b r1,@r2` isn't joined into `mov.b r1,@-r2`: 13 of 13 in the game (`PEP_AUTOINC` 2).
 
 These were found in the game. None makes Sega's library worse; the rules for tables and for joined blocks take it from 329 to 333 routines,
-and the later ones to 358.
+and the later ones to 359.
 
 ## Not solved yet
 Still to do, each seen in one or more routines:
