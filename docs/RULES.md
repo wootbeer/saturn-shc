@@ -236,5 +236,7 @@ Still to do, each seen in one or more routines:
 - Try `register` on a pointer or a value when the instructions are right and the registers are not. This compiler does listen to it: one
   routine went from 51 to 86 of 100. It isn't a cure for all: of 170 others three gained and most got worse.
 - Try a limit with a store in each branch and the value kept: `(a = x[0]) > most ? (x[0] = most) : (x[0] = a);`. Two routines gained 14 and 19 of 100.
+- Try both ways to declare what is handed on by its address: `extern T table[]; f(table);` and `extern T object; f(&object);`. The address is the same,
+  the choice of what is kept in a register is not. One routine came right that way and three came nearer, of 177 tried.
 
 These are habits of Panzer Dragoon's programmers. The next game's will be others, but the same differences matter.
