@@ -110,7 +110,8 @@ From Sega's library:
 - **Whole passes are missing**: nothing computed in one block is used in another (`MDL_OLD_GCSE=15`), and a loop that runs once stays a loop
   (`MDL_NO=64`).
 - **A big routine isn't optimised at all**: the compiler gives up at a number of uses of common expressions. 5.0's limit is 512, the old one is
-  below about 400. We take 256, but 64 and 128 fit the game as well (`MDL_USES=256`; `MDL_LEAVES` is the one for different expressions, 2048 in both as far as we know). So a long routine
+  between 210 and 249 (`MDL_USES=225`; `MDL_LEAVES` is the one for different expressions, 2048 in both as far as we know). Three big routines of
+  the game show it: one of 1,051 instructions and one of 680 still are optimised, one of 1,106 isn't any more. So a long routine
   that reloads everything for each statement needs no other explanation: DragonRay went from 0.26 to 0.73 with this alone.
 - **Loops**: `table[i]` is computed afresh each time, `i << 2` is stepped, `i * 4` isn't (`MDL_OLD_IV=167`); the game steps `i * 12` too (231, 64 more), the library has a case against that.
   In the game `i * 4` is stepped after all, but not in the loop's first block (512), and never for a table whose address is read from memory,
