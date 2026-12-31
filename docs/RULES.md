@@ -76,11 +76,19 @@ From Sega's library:
   5.0's rule and the game's. With more statements 5.0 writes it out four times, and a second loop for the rounds that are left over. The old one does so
   only if nothing is left over (`MDL_OLD_FOUR=1`): `break_06097DFC` of the second episode has five rounds of sixteen statements, written once.
   The library and the main program have no case of it.
+- **`do ... while` is written out too** (`MDL_OLD_DO=1`). 5.0 has the code for it but never gets there: it looks for a loop's start value at the test, where
+  a `do` shows only its step. The old one counted those rounds as well, and wrote the loop out two or three times by the rule above, not four times, and
+  not if the counter is a `short`. It is how a loop without a jump to its test is told from a `for`: `i = 9; do { ... } while (--i >= 0);` is written
+  twice with no `bra` in front, `for (i = 9; i >= 0; i--)` twice with one. From `init_06097360`, exact by it, `init_06095720` and `end_0609605E` of
+  the second episode; `clip_06026AA8` went from .51 to .81 and `lean_rider` from .45 to .65. `find_hit_a` (12 rounds, an `if` inside) and
+  `break_0601B748` (a `short`, 4 rounds) show the two limits. No routine that matched is lost.
 - **An element's address in a loop** (`MDL_OLD_IV` 2048, in the profile `panzer`) is stepped by itself only if the table has a name or a fixed address, as
   `places[i].at`. In `t->bodies[i]`, where a variable points to what holds the table, only `i * 4` is stepped, and added to the address each time. From
   `end_060977A8`, exact by it, `set_colours_06013FD8` and `lean_rider`; `draw_0609A838` and `add_06093D5C` have the other case. For the library it makes no
   difference in any routine that matches. Open: in `shade_corners` a routine's own array `turned[i]` is stepped, beside `s->corner[i]`, which isn't;
   5.0 works out its offset as a char, because the array has 24 bytes, and then doesn't step it.
+  Where the variable points straight at the table, as `p` in `p[i][1]`, the address is stepped as well (4096): `clip_06026AA8`, .81 to .92 by it, and no
+  other routine changes.
 - **Bit fields** (`GEN_OLD_BITS=5`): one in 32 bits is written by calling `_bfslu`, never by `or #4,r0`. Sega's libraries do that 239
   times. A constant put into one counts as a use and is kept in a register (`MDL_OLD_IMM=4`): `mov #1,r13 / ... / mov r13,r0`.
   A constant that isn't in a register goes in by its byte, with both `and` and `or` even for a single bit: `mov.b @r3,r0 / and #191,r0 /

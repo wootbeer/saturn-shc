@@ -401,6 +401,20 @@ static int always_first(bblock *b) {
     ('shcmdl','collect_register_candidate','ARGCONST_FIT(4,operand->parent,iVar1,value,0)','(old_group = 2, old_fits = ARGCONST_FIT(4,operand->parent,iVar1,value,0), old_group = 0, old_fits)'),
     # MDL_OLD_FOUR=1: a long loop is written out four times only if its rounds can be divided by four; 5.0 adds a second loop for the rest
     ('shcmdl','unroll_loop_by_four','            if (op != IL_NE) {','            if (op != IL_NE && !old_setting("MDL_OLD_FOUR")) {'),
+    # MDL_OLD_DO=1: a `do ... while` of a known number of rounds is written out twice or three times too, not only a `for`; 5.0 can, but never gets there
+    ('shcmdl','unroll_counted_loops','  if (lp->start->bn_next != lp->exit) goto LAB_00411c4f;','  if (lp->start->bn_next != lp->exit && !(old_setting("MDL_OLD_DO") && lp->start == lp->exit && lp->node->op == IL_DO)) goto LAB_00411c4f;'),
+    ('shcmdl','find_loop_induction',"""  if ((((node->cmnexp != (il_node *)0x0) && (du = node->cmnexp->duptr, du != (dutbl *)0x0)) &&
+      (1 < du->count)) && (du->count < 3)) {
+    step_item = step_link;
+    for (def = du->links;""","""  du = node->cmnexp ? node->cmnexp->duptr : 0;
+  if (du && du->count == 1 && old_setting("MDL_OLD_DO") && node->parent->op != IL_CAST && g_cur_loop->node->op == IL_DO && (piVar1 = du->links->node) && piVar1->duptr &&
+      (piVar1->op == IL_PRI || piVar1->op == IL_PRD || piVar1->op == IL_POI || piVar1->op == IL_POD || piVar1->op == IL_A_ADD || piVar1->op == IL_A_SUB) &&
+      g_cur_loop->start->number <= piVar1->duptr->block->number && piVar1->duptr->block->number <= g_cur_loop->exit->number && piVar1->child->cmnexp)
+    du = piVar1->child->cmnexp->duptr;
+  if (du != (dutbl *)0x0 && (1 < du->count) && (du->count < 3)) {
+    step_item = step_link;
+    for (def = du->links;"""),
+    ('shcmdl','unroll_loop_by_four','          if (lp->lstep == 0) {','          if (lp->lstep == 0 || old_setting("MDL_OLD_DO")) {'),
     # MDL_OLD_RUNS=1: a loop whose rounds were counted needs no test in front, also when its test has become one of a pointer to a table since
     ('shcmdl','compute_loop_trip_counts','        compute_loop_trip_count(test);\n','        compute_loop_trip_count(test);\n        if (old_setting("MDL_OLD_RUNS")) {\n          if (lp->repet != 0) lp->node->flag2 |= 0x4000;\n          else if (lp->node->flag2 & 0x4000 && test->child->next->op != IL_CONST) lp->flag |= 0x8000;\n        }\n'),
     # MDL_OLD_ZERO: a 0 used twice in one block isn't kept in a register, if the first is put away inside braces, such as a macro's, that end before
@@ -622,7 +636,7 @@ static void old_const_first(code_node *n) {"""),
     # 32: i * size that two uses share is stepped after all, if the loop counts down. 64: 4 is only for a size that is a power of two. 128: 4 isn't for loops that count down
     ('shcmdl','scan_derived_induction_expr',"  operand = node->child->next;\n  if ((operand->op == IL_CONST)",
      "  if ((old_setting(\"MDL_OLD_IV\") & 4) && !(old_setting(\"MDL_OLD_IV\") & 512 && g_iv_cur_block != g_cur_loop->start && !g_cur_loop->child && !(g_cur_loop->flag & 0x10)) && !((old_setting(\"MDL_OLD_IV\") & 64 && node->op == IL_MUL && node->child->next->op == IL_CONST && (node->child->next->val & node->child->next->val - 1) || old_setting(\"MDL_OLD_IV\") & 128 && g_cur_loop->lstep < 0)) && !((old_setting(\"MDL_OLD_IV\") & 32) && g_cur_loop->lstep < 0 && node->parent && node->parent->op == IL_ASSIGN && node->parent->child != node)) return;\n  operand = node->child->next;\n  if ((operand->op == IL_CONST)"),
-    ('shcmdl','scan_derived_induction_expr',"  first_ivno = operand->ivno;\n","  if (old_setting(\"MDL_OLD_IV\") & 16 && ty >= 0x40) return;\n  if (old_setting(\"MDL_OLD_IV\") & 1024 && ty >= 0x40 && (old_reads_memory(operand) || old_reads_memory(operand->next))) return;\n  if (old_setting(\"MDL_OLD_IV\") & 2048 && ty >= 0x40 && old_in_variable(operand->ivno ? operand->next : operand)) return;\n  first_ivno = operand->ivno;\n"),
+    ('shcmdl','scan_derived_induction_expr',"  first_ivno = operand->ivno;\n","  if (old_setting(\"MDL_OLD_IV\") & 16 && ty >= 0x40) return;\n  if (old_setting(\"MDL_OLD_IV\") & 1024 && ty >= 0x40 && (old_reads_memory(operand) || old_reads_memory(operand->next))) return;\n  if (old_setting(\"MDL_OLD_IV\") & 2048 && ty >= 0x40 && !(old_setting(\"MDL_OLD_IV\") & 4096 && (operand->ivno ? operand->next : operand)->op == IL_ID) && old_in_variable(operand->ivno ? operand->next : operand)) return;\n  first_ivno = operand->ivno;\n"),
     # 1024: an address isn't stepped if its start is read from memory. 512: 4 is only for the first block of a loop
     ('shcmdl','scan_derived_induction_expr','// entry: ','int old_reads_memory(il_node *n);\n/* an address that starts from what a variable of the routine holds */\nstatic int old_in_variable(il_node *n) { il_node *c; if (n->op == IL_ID && (n->symx < 0 || (g_symtab[n->symx].sclass > 4 && g_symtab[n->symx].sclass < 9))) return 1; for (c = n->child; c; c = c->next) if (old_in_variable(c)) return 1; return 0; }\n// entry: '),
     ('shcmdl','optimize_loop_induction','// entry: ','static int old_has_star(il_node *n) { il_node *c; if (n->op == IL_ASTER) return 1; for (c = n->child; c; c = c->next) if (old_has_star(c)) return 1; return 0; }\n/* x->p is read for x->p->table, nothing is for x->table */\nint old_reads_memory(il_node *n) { il_node *c; if (n->op == IL_ASTER && ((n->type & 0xe0) != 0x60 || old_has_star(n->child))) return 1; for (c = n->child; c; c = c->next) if (old_reads_memory(c)) return 1; return 0; }\n// entry: '),
