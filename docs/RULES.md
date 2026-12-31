@@ -196,6 +196,8 @@ From Sega's library:
   loses the bytes of 127 routines with 48. `step_06091884` and `step_06095854` save the same registers and have the same frame, so it may be something
   between the start and the first constants. It isn't the loads of kept addresses, nor the calls of `_bfslu`,
   nor 8 for a stack read with 12 for `bt`: each makes the three exact and spoils others.
+  Two more of the kind, from the second episode: `place_on_curve` and `go_on_curve` come right only with 36, exactly 24 less. Both put two of their
+  parameters on the stack at the start, but to count those stores 12 less each spoils the bytes of 51 routines of the library.
 - **Some files of a game may place them otherwise** (`PEP_OLD_POOL=1823`: 8 and 16 on top of 1799, which is 16135 without 2048, 4096 and 8192). 462 is then the limit only from a routine's start and where the
   code holds a 16-bit constant; else it is 5.0's 972. A 16-bit constant behind the last jump doesn't count if that jump was already past 462.
   In Panzer Dragoon it is so in `gauge.c`; `draw.c`, `collide.c` and `options.c` have 462 everywhere, and so has the library.
