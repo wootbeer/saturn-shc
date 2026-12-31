@@ -65,6 +65,10 @@ From Sega's library:
   (`GEN_OLD_R0=103`), and a value isn't made in r0 because it will be stored there: `or r3,r2 / extu.w r2,r2 / mov r2,r0 / mov.w r0,@(2,r14)`.
 - **Extensions** (`GEN_OLD_EXT=7`): chars and shorts are extended before they are compared or tested, and so is an int put into one, before
   it is stored. 5.0 leaves out all of these. One is dropped after all: that of r0 when r0 gets a constant next (`PEP_OLD_EXT=64`).
+  And that of any other register if it gets a local variable next, or a constant below 0 (`PEP_OLD_EXT=3072`; the library has no case).
+- **A 0 used only twice in a block** (`MDL_OLD_ZERO=1`) isn't kept in a register if one use puts it into a char or short behind a pointer and the
+  other, after it, into a pointer: `s->side = 0; ... t->routine = 0;` loads `mov #0,r0` and `mov #0,r3`. The first goes through r0 anyway, so nothing is
+  gained. With a global (`mov.b r3,@r2`), a third use, or the pointer first it is kept. From two routines of the game; the library has no case.
 - **Bit fields** (`GEN_OLD_BITS=5`): one in 32 bits is written by calling `_bfslu`, never by `or #4,r0`. Sega's libraries do that 239
   times. A constant put into one counts as a use and is kept in a register (`MDL_OLD_IMM=4`): `mov #1,r13 / ... / mov r13,r0`.
   A constant that isn't in a register goes in by its byte, with both `and` and `or` even for a single bit: `mov.b @r3,r0 / and #191,r0 /
@@ -208,7 +212,7 @@ From Sega's library:
 From Panzer Dragoon itself, tried on the library after that:
 - It was called with `-speed` and a limit for inlining of 12 to 16 (`-inline=12` here; 5.0's own is 20).
 - It isn't quite the compiler of Sega's library: `*p++ = x` steps p before it stores, and `while (n--)` tests a copy (32 times in the game, the
-  other form never; the library is the other way round). the profile `panzer` has this difference (`PEP_OLD_EXT=68`).
+  other form never; the library is the other way round). the profile `panzer` has this difference (`PEP_OLD_EXT=3140`, together with the last point under Extensions).
 - Two shifts don't wait for each other, though both set the T bit (`ASM_OLD_SHIFTS=1`).
 - Where the scheduler's 32 entries are full in the middle of a block (`ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`), the last instruction that sets T, and all behind it,
   stay as they are; the rest is scheduled, counting the address 2 too high if nothing in the 32 could be moved.
@@ -299,6 +303,8 @@ Still to do, each seen in one or more routines:
 - Try an inlined routine with a pointer that may be 0, `static void put(T *t, int a, long *from) { ... if (from) ... else ... }`, where 0 is handed
   over: the test goes, the registers stay as if it were there. A macro with the same lines gives others.
 - Try a comma between two stores to fixed addresses: `*(short *)A = c, p->x = ...;`. The second address is then loaded before the first store.
+- Count the rounds of a loop that is written out. Two rounds: the body has nine statements or fewer. Four: more. Stores joined by commas are one
+  statement, so this can show that a macro was a list with commas. Without a loop the order of its first constants shows it.
 - Try the last `case` without its `break`, above all when an `if` in it ends with one: `if (x) { ...; break; }` and then the closing brace.
 - Try a limit that is used twice as a local value, `long near = 128;`, and turn the order of two such declarations round.
 - Try `if (a) x = a; else x = b;` where `x = a ? a : b;` is nearly right.

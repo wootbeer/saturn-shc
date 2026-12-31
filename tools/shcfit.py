@@ -110,9 +110,19 @@ def compiler():
     return _id
 
 
+def included(d,name):
+    """what a source includes, and what that includes, of what is in its folder"""
+    out={}; todo=[name]
+    while todo:
+        for h in re.findall(rb'^\s*#\s*include\s*[<"]([^>"]+)',open(d+'/'+todo.pop(),'rb').read(),re.M):
+            h=h.decode('latin1').lower()
+            if h not in out and os.path.exists(d+'/'+h): out[h]=open(d+'/'+h,'rb').read(); todo.append(h)
+    return out
+
+
 def compile_(folder,name,env,opts,pads):
     """x.src of one file; kept by what went into it"""
-    d=W+'/src/'+folder; own=() if folder in FOLDERS else tuple(open(h,'rb').read() for h in sorted(glob.glob(d+'/*.h')))
+    d=W+'/src/'+folder; inc=included(d,name+'.c'); own=() if folder in FOLDERS else tuple(inc[h] for h in sorted(inc)); size=os.path.getsize(d+'/'+name+'.c')+sum(len(b) for h,b in inc.items() if not h.endswith('.h'))
     key=hashlib.md5(repr((compiler(),folder,name,sorted((k,v) for k,v in env.items() if v!='0'),opts,sorted(pads.items()),open(d+'/'+name+'.c','rb').read())+own).encode()).hexdigest()
     keep=W+'/keep/'+key[:2]+'/'+key
     if os.path.exists(keep): return open(keep,encoding='latin1').read()
@@ -122,7 +132,7 @@ def compile_(folder,name,env,opts,pads):
         for h in os.listdir(d):
             if not h.endswith('.c') or h==name+'.c': os.symlink(d+'/'+h,t+'/'+h)
         open(t+'/pads','w').write(''.join('%s %d\n'%q for q in pads.items() if q[1]))
-        try: r=subprocess.run((T.RUN+[T.SHC+'/shc.exe'] if os.path.exists(T.SHC+'/shc.exe') else [T.SHC+'/shc'])+opts+['-code=asmcode',name+'.c'],cwd=t,env=e,capture_output=True,timeout=2+turn*(1+len(open(d+'/'+name+'.c','rb').read())//5000)+len(open(d+'/'+name+'.c','rb').read())//600)
+        try: r=subprocess.run((T.RUN+[T.SHC+'/shc.exe'] if os.path.exists(T.SHC+'/shc.exe') else [T.SHC+'/shc'])+opts+['-code=asmcode',name+'.c'],cwd=t,env=e,capture_output=True,timeout=2+turn*(1+size//5000)+size//600)
         except subprocess.TimeoutExpired: why='hangs'; continue
         why=(r.stdout+r.stderr).decode("latin1"); why=" ".join(re.findall(r".*\([EF]\)[^\n]*",why)) or why[-300:]
         if os.path.exists(t+'/'+name+'.src'): break
