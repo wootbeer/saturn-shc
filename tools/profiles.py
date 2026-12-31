@@ -10,5 +10,5 @@ FIT.update(ASM_READY_WAVES='1',SWITCH_ARCADE_BRANCH='1',GEN_TST_R0='1',GEN_OLD_R
 
 PROFILES={
     'sega-library': FIT,                            # Sega's libraries of August to November 1994
-    'panzer': dict(FIT,PEP_OLD_EXT='68',PEP_OLD_POOL='1799',MDL_OLD_ADDR='1',MDL_OLD_IV='231',MDL_OLD_COPY='6'),  # Panzer Dragoon, March 1995: `*p++ = x` steps p before it stores
+    'panzer': dict(FIT,PEP_OLD_EXT='68',PEP_OLD_POOL='1799',MDL_OLD_ADDR='1',MDL_OLD_IV='1767',MDL_OLD_COPY='6',GEN_OLD_SWITCH='55',MDL_OLD_SWITCH='1',GEN_OLD_TABLE='7',MDL_OLD_TURN='400',MDL_OLD_REP='1'),  # Panzer Dragoon, March 1995: `*p++ = x` steps p before it stores
 }

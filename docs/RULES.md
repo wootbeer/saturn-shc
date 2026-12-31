@@ -45,6 +45,8 @@ From Sega's library:
   `mov.l =table,r3 / ... / add r3,r4 / jsr @r2`. 24 of 24 in the game. An address that came from memory doesn't count: `r3` again, 49 of 49.
   For anything but the call's address it only gives way to `r2`: if that is no good either, the table's register is taken before `r1`.
   Only the register of the table's address, not the one with the index, even though the sum ends up there: `add r3,r2 / mov.b @r2,r2`.
+  Not after `&table[i]` itself, a table at a fixed place with a plain variable as the index: `add r3,r4 / mov.l =fn,r3 / jsr @r3`, 27 of 27
+  (`GEN_OLD_TABLE` 4).
   Open: after `round - n` in the arguments of one call the game avoids that register too, but after 73 other subtractions it doesn't.
 - **Copying a struct** calls `_quick_mvn` or `_slow_mvn`, whatever its length. There is no `_quick_odd_mvn` or `_quick_evn_mvn` yet (`GEN_OLD_COPY=3`).
 - **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=1957`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
@@ -110,17 +112,27 @@ From Sega's library:
 - **A big routine isn't optimised at all**: the compiler gives up at a number of uses of common expressions. 5.0's limit is 512, the old one is
   below about 400. We take 256, but 64 and 128 fit the game as well (`MDL_USES=256`; `MDL_LEAVES` is the one for different expressions, 2048 in both as far as we know). So a long routine
   that reloads everything for each statement needs no other explanation: DragonRay went from 0.26 to 0.73 with this alone.
-- **Loops**: `table[i]` is computed afresh each time, `i << 2` is stepped, `i * 4` isn't (`MDL_OLD_IV=167`); the game steps `i * 12` too (231, 64 more), the library has a case against that. `for(;;)` and `while(1)` have no jump to a
+- **Loops**: `table[i]` is computed afresh each time, `i << 2` is stepped, `i * 4` isn't (`MDL_OLD_IV=167`); the game steps `i * 12` too (231, 64 more), the library has a case against that.
+  In the game `i * 4` is stepped after all, but not in the loop's first block (512), and never for a table whose address is read from memory,
+  `&t->parent->marks[i]` (1024). At most three values are stepped, those used last. So where the game steps the `i * 4` of one call only, that call
+  was in a block of its own, as a macro makes it. `for(;;)` and `while(1)` have no jump to a
   test (`MDL_OLD_ENDLESS=1`).
 - **Loops that count down** (`MDL_OLD_IV` 32, `MDL_IV_TEMP=101`, `MDL_OLD_DOWN=1`): where two arrays share the index `i << 1`, that is stepped too. With
   `i >= 0` against a constant, and two rounds written out, the test stays at the end and a `bra` leads to it. From 15 routines of the game.
-- **Which loops are turned round** (`MDL_OLD_TURN=130`): the test goes to the end, and once more to the front, only in a loop of at most that size.
+- **Which loops are turned round** (`MDL_OLD_TURN=130`, 400 for the game): the test goes to the end, and once more to the front, only in a loop of at
+  most that size. The number is hardly fixed by anything: a loop of the first boss needs more than 130, the library is the same with any.
 - **A variable's address in a loop** (`MDL_OLD_ADDR=1`): in `p = &v` it is taken once, in front of the loop. Only the game's code has this, the
   library has the opposite, so it is in the profile `panzer`.
 - **`x > -1`** becomes `x >= 0`, and that 0 is a constant like any other (`MDL_OLD_GT=1`): where a register holds 0 it is `cmp/ge r12,r3`. A written
   `x >= 0` is always `cmp/pz`. So the two can be told apart in the code. From the game's weapons, in every program that has them.
 - **After a `? :` or an `if`**, what the condition left in the scratch registers isn't used again by the second value (`GEN_OLD_SPLIT=1`).
 - **`switch`** (`GEN_OLD_SWITCH=1`): the comparisons stand behind the cases, with a jump to them in front.
+- **`switch` over a known number** (`MDL_OLD_SWITCH=1`, `GEN_OLD_SWITCH` 32), as in an inlined routine that is called with a constant: only the case
+  that is reached is written, without a comparison. The numbers in the other cases are still counted when registers are given out, and may keep one
+  that nothing reads: `mov #8,r8` at the top and no use of r8. That is how such a `switch` can be told.
+- **Equal numbers in a block** are one value, and the first of them stands for all: if that one is an immediate, the others get no register either.
+  The game has an exception: the 0 of `p->at[0]`, which is added to the address and never seen in the code. The next 0 takes its place
+  (`MDL_OLD_REP=1`). For all numbers alike (2) it is wrong.
 - **A routine that never returns** saves the registers it uses all the same (`GEN_OLD_FOREVER=1`). 5.0 sees that nobody will want them back. From
   the second processor's loop in the game; the library's one case, `DBG_IntrProc`, comes closer too.
 - **`set_imask(0)`** has its `or #0,r0` (`GEN_OLD_OR0=1`), 5.0 drops an `or` with 0. Both places in the game's main program have it.

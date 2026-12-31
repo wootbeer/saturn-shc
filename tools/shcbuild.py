@@ -567,8 +567,11 @@ static void old_const_first(code_node *n) {"""),
     # 4: i * 4 (an array's index) isn't stepped, i << 2 is. 8: only in a loop whose number of rounds is known. 16: no address is stepped.
     # 32: i * size that two uses share is stepped after all, if the loop counts down. 64: 4 is only for a size that is a power of two. 128: 4 isn't for loops that count down
     ('shcmdl','scan_derived_induction_expr',"  operand = node->child->next;\n  if ((operand->op == IL_CONST)",
-     "  if ((old_setting(\"MDL_OLD_IV\") & 4) && !((old_setting(\"MDL_OLD_IV\") & 64 && node->op == IL_MUL && node->child->next->op == IL_CONST && (node->child->next->val & node->child->next->val - 1) || old_setting(\"MDL_OLD_IV\") & 128 && g_cur_loop->lstep < 0)) && !((old_setting(\"MDL_OLD_IV\") & 32) && g_cur_loop->lstep < 0 && node->parent && node->parent->op == IL_ASSIGN && node->parent->child != node)) return;\n  operand = node->child->next;\n  if ((operand->op == IL_CONST)"),
-    ('shcmdl','scan_derived_induction_expr',"  first_ivno = operand->ivno;\n","  if (old_setting(\"MDL_OLD_IV\") & 16 && ty >= 0x40) return;\n  first_ivno = operand->ivno;\n"),
+     "  if ((old_setting(\"MDL_OLD_IV\") & 4) && !(old_setting(\"MDL_OLD_IV\") & 512 && g_iv_cur_block != g_cur_loop->start && !g_cur_loop->child && !(g_cur_loop->flag & 0x10)) && !((old_setting(\"MDL_OLD_IV\") & 64 && node->op == IL_MUL && node->child->next->op == IL_CONST && (node->child->next->val & node->child->next->val - 1) || old_setting(\"MDL_OLD_IV\") & 128 && g_cur_loop->lstep < 0)) && !((old_setting(\"MDL_OLD_IV\") & 32) && g_cur_loop->lstep < 0 && node->parent && node->parent->op == IL_ASSIGN && node->parent->child != node)) return;\n  operand = node->child->next;\n  if ((operand->op == IL_CONST)"),
+    ('shcmdl','scan_derived_induction_expr',"  first_ivno = operand->ivno;\n","  if (old_setting(\"MDL_OLD_IV\") & 16 && ty >= 0x40) return;\n  if (old_setting(\"MDL_OLD_IV\") & 1024 && ty >= 0x40 && (old_reads_memory(operand) || old_reads_memory(operand->next))) return;\n  first_ivno = operand->ivno;\n"),
+    # 1024: an address isn't stepped if its start is read from memory. 512: 4 is only for the first block of a loop
+    ('shcmdl','scan_derived_induction_expr','// entry: ','int old_reads_memory(il_node *n);\n// entry: '),
+    ('shcmdl','optimize_loop_induction','// entry: ','static int old_has_star(il_node *n) { il_node *c; if (n->op == IL_ASTER) return 1; for (c = n->child; c; c = c->next) if (old_has_star(c)) return 1; return 0; }\n/* x->p is read for x->p->table, nothing is for x->table */\nint old_reads_memory(il_node *n) { il_node *c; if (n->op == IL_ASTER && ((n->type & 0xe0) != 0x60 || old_has_star(n->child))) return 1; for (c = n->child; c; c = c->next) if (old_reads_memory(c)) return 1; return 0; }\n// entry: '),
     ('shcmdl','optimize_loop_induction',"  g_cur_loop = lp;\n","  if (old_setting(\"MDL_OLD_IV\") & 8 && lp->repet <= 0) return;\n  g_cur_loop = lp;\n"),
     # MDL_OLD_ONCE: 1: nothing is taken out of a loop that runs once, `do { } while (0)`
     # MDL_OLD_TEMP, a temporary that holds a local array's address: 1: it stays in memory when registers are handed out, 8: and in its block; 2: the
@@ -586,11 +589,68 @@ static void old_const_first(code_node *n) {"""),
     # GEN_OLD_SPLIT: what the condition left in the scratch registers isn't used again by 1: the second value of a ? b : c; 2: an else, or what follows an if
     ('shcgen','generate_conditional_node','  restore_register_contents();','  restore_register_contents(); if (old_setting("GEN_OLD_SPLIT") & 1) invalidate_register_contents(0xf000f);'),
     ('shcgen','generate_if_statement','    restore_register_contents();','    restore_register_contents(); if (old_setting("GEN_OLD_SPLIT") & 2) invalidate_register_contents(0xf000f);'),
+    # MDL_OLD_SWITCH=1: what a switch is over is put in its place when it is a known number
+    ('shcmdl','propagate_constants','(iVar1 = operand_index(node), iVar1 == 1)) || (op == IL_RETURN)) ||','(iVar1 = operand_index(node), iVar1 == 1)) || (op == IL_RETURN) || op == IL_SWITCH && old_setting("MDL_OLD_SWITCH")) ||'),
+    ('shcmdl','collect_register_candidate','    if (operand->op != IL_CONST) {\n      return;\n    }\n','    if (operand->op != IL_CONST || operand->parent->op == IL_SWITCH && old_setting("MDL_OLD_SWITCH")) {\n      return;\n    }\n'),
+    ('shcmdl','write_lreg_numbers','          for (piVar1 = item->node; piVar1 != (il_node *)0x0; piVar1 = piVar1->refchn) {\n            if (piVar1->op == IL_CONST) {\n','          for (piVar1 = item->node; piVar1 != (il_node *)0x0; piVar1 = piVar1->refchn) {\n            if (piVar1->op == IL_CONST && piVar1->parent->op == IL_SWITCH && old_setting("MDL_OLD_SWITCH")) continue;\n            if (piVar1->op == IL_CONST) {\n'),
+    ('shcmdl','replace_with_register_temp','  if ((use->op != IL_ID) && (use->op != IL_CONST)) {\n','  if (use->op == IL_CONST && use->parent && use->parent->op == IL_SWITCH && old_setting("MDL_OLD_SWITCH")) return;\n  if ((use->op != IL_ID) && (use->op != IL_CONST)) {\n'),
+    ('shcmdl','materialize_constant_lreg','// entry: ','''/* in front of a switch over a known number, not in its brackets */
+static int old_before_switch(il_node *over, il_node *load, int *link) {
+  il_node *sw = over->parent; int *cell;
+  if (!old_setting("MDL_OLD_SWITCH") || over->op != IL_CONST || !sw || sw->op != IL_SWITCH) return 0;
+  if (sw->parent->op != IL_BLOCK) wrap_in_block_pair(sw);
+  insert_before(sw, load); load->flag |= 0x200;
+  cell = (int *)regalloc_alloc(8); cell[0] = link[0]; cell[1] = link[1]; link[0] = (int)load; link[1] = (int)cell;
+  return 1;
+}
+// entry: '''),
+    ('shcmdl','materialize_constant_lreg','        piVar2 = (il_node *)*puVar5;\n        piVar3 = copy_tree(1,piVar2);\n','        piVar2 = (il_node *)*puVar5;\n        if (old_before_switch(piVar2, node, (int *)puVar5)) goto old_loaded;\n        piVar3 = copy_tree(1,piVar2);\n'),
+    ('shcmdl','materialize_constant_lreg','      piVar3 = copy_tree(1,piVar2);\n      piVar3->op = IL_COMMA;\n      not_cond','      if (old_before_switch(piVar2, node, link)) goto old_loaded;\n      piVar3 = copy_tree(1,piVar2);\n      piVar3->op = IL_COMMA;\n      not_cond'),
+    ('shcmdl','materialize_constant_lreg','  puVar5 = *(undefined4 **)((int)lr->chain + 8);\n','old_loaded:\n  puVar5 = *(undefined4 **)((int)lr->chain + 8);\n'),
+    # MDL_OLD_REP: equal numbers of a block are counted by the first of them, and if that one is an immediate all are lost. 1: if it is
+    # the 0 of `x->table[0]`, which is still added to the address, the next one takes its place. 2: for any number (not in Panzer Dragoon)
+    ('shcmdl','collect_register_candidate','// entry: ','''static int old_is_immediate(il_node *n) {
+  int r; old_group = 2; r = ARGCONST_FIT(4, n->parent, operand_index(n), n->val, 0); old_group = 0; return r;
+}
+static int old_takes_place(il_node *n) {
+  il_node *c; int old = old_setting("MDL_OLD_REP");
+  if (!old || n->op != IL_CONST || !n->parent || !n->cmnexp || n->cmnexp->op != IL_CONST) return 0;
+  c = n->cmnexp;
+  if (c == n || !c->parent || !(old & 2) && !(c->val == 0 && c->parent->op == IL_ADD)) return 0;
+  for (; c && c != n; c = c->refchn) if (!c->parent || !old_is_immediate(c)) return 0;
+  return c == n && !old_is_immediate(n);
+}
+// entry: '''),
+    ('shcmdl','collect_register_candidate','  if (node != node->cmnexp) {\n','  if (node != node->cmnexp && !old_takes_place(node)) {\n'),
+    # GEN_OLD_SWITCH & 32: a switch over a known number, as in an inlined routine, goes straight to its case and compares nothing
+    ('shcgen','generate_switch_statement','  generate_statement_expression(selector,0,0);\n','''  old_known = old_setting("GEN_OLD_SWITCH") & 32 && selector->op == IL_CONST; old_value = selector->val;
+  if (!old_known) generate_statement_expression(selector,0,0);
+'''),
+    ('shcgen','generate_switch_statement','  bool use_compare_chain;\n','  bool use_compare_chain;\n  int old_known, old_value; short old_to = 0;\n'),
+    ('shcgen','generate_switch_statement','  if (use_compare_chain) {\n    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);\n  }\n','''  if (old_known) {
+    int *rec = (int *)g_switch_cases, k; short to = g_switch_default_label;
+    for (k = 0; k < g_switch_case_count; k++) if (rec[2 * k] == old_value) to = *(short *)(rec + 2 * k + 1);
+    old_to = to; uVar2 = 0;
+  }
+  else if (use_compare_chain) {
+    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);
+  }
+'''),
+    ('shcgen','generate_switch_statement','// entry: ','int old_switch_known, old_switch_dead, old_switch_to; void *old_switch_node;\n// entry: '),
+    ('shcgen','generate_switch_statement','  generate_statement(pgVar3);\n','  { int known = old_switch_known, dead = old_switch_dead, to = old_switch_to; void *node = old_switch_node;\n    old_switch_known = old_known; old_switch_node = sw; if (old_known) { old_switch_dead = 1; old_switch_to = dead ? -1 : old_to; }\n    generate_statement(pgVar3); old_switch_known = known; old_switch_dead = dead; old_switch_to = to; old_switch_node = node; }\n'),
+    ('shcgen','gen_label_statement','// entry: ','extern int old_switch_known, old_switch_dead, old_switch_to;\n// entry: '),
+    ('shcgen','gen_label_statement','  fill_label_record((psd *)&g_psd_scratch,op,labno','  if (old_switch_known && (op == OP_CLABEL || op == OP_DLABEL)) { op = OP_LABEL; if (labno == old_switch_to) old_switch_dead = 0; }\n  fill_label_record((psd *)&g_psd_scratch,op,labno'),
+    ('shcgen','generate_switch_statement','  fill_psd_record((psd *)&g_psd_scratch,OP_SWBGN,\'\\x02\',\'\\0\',g_stmt_serial,g_msg_filn,g_msg_line,\n                  (ea *)0x0,(ea *)0x0,0,\'\\0\');\n  emit_psd_record((psd *)&g_psd_scratch,0);\n','  fill_psd_record((psd *)&g_psd_scratch,OP_SWBGN,\'\\x02\',\'\\0\',g_stmt_serial,g_msg_filn,g_msg_line,\n                  (ea *)0x0,(ea *)0x0,0,\'\\0\');\n  if (!old_known) emit_psd_record((psd *)&g_psd_scratch,0);\n'),
+    ('shcgen','generate_switch_statement','  fill_psd_record((psd *)&g_psd_scratch,OP_SWEND,\'\\x02\',\'\\0\',g_stmt_serial,g_msg_filn,g_msg_line,\n                  (ea *)0x0,(ea *)0x0,0,\'\\0\');\n  emit_psd_record((psd *)&g_psd_scratch,0);\n','  fill_psd_record((psd *)&g_psd_scratch,OP_SWEND,\'\\x02\',\'\\0\',g_stmt_serial,g_msg_filn,g_msg_line,\n                  (ea *)0x0,(ea *)0x0,0,\'\\0\');\n  if (!old_known) emit_psd_record((psd *)&g_psd_scratch,0);\n'),
+    ('shcgen','emit_psd_record','// entry: ','extern int old_switch_dead;\n// entry: '),
+    ('shcgen','emit_psd_record','  if (OR_INDEX_HOLD(rec, pool_size))\n','  if (old_switch_dead) return;\n  if (OR_INDEX_HOLD(rec, pool_size))\n'),
+    ('shcgen','generate_statement','// entry: ','extern int old_switch_known, old_switch_dead; extern void *old_switch_node;\n// entry: '),
+    ('shcgen','generate_statement','    gen_break_statement();\n','    if (old_switch_known && (stmt->parent == old_switch_node || (stmt->parent->op == IL_BLOCK || stmt->parent->op == IL_CLABEL || stmt->parent->op == IL_DLABEL) && (stmt->parent->parent == old_switch_node || stmt->parent->parent->op == IL_BLOCK && stmt->parent->parent->parent == old_switch_node))) old_switch_dead = 1;\n    gen_break_statement();\n'),
     # GEN_OLD_SWITCH=1: the comparisons of a switch stand behind its cases, with a jump to them in front
     # 4: that jump goes through r3 if it is long, so r1 is free for a variable that is dead there; 8: the one to a jump table's dispatch too
     # 16: and r3 counts as the register chosen last then
     ('shcgen','generate_switch_statement','  bool use_compare_chain;\n','  bool use_compare_chain;\n  short old_label = 0, old_count = 0, old_default = 0;\n  ushort old_line = 0;\n  void *old_cases = 0;\n  int old_table = 0, old_min = 0, old_max = 0;\n'),
-    ('shcgen','generate_switch_statement','  if (use_compare_chain) {\n    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);\n  }\n','  if (use_compare_chain && old_setting("GEN_OLD_SWITCH") & 1) {\n    int *rec = (int *)g_switch_cases; int n;\n    old_line = uVar2; old_cases = g_switch_cases; old_count = g_switch_case_count; old_default = g_switch_default_label;\n    old_label = make_new_label_number(); uVar2 = 1;\n    for (n = 0; n < old_count; n++) if (rec[2 * n] < -0x80 || rec[2 * n] > 0x7f) uVar2 = 3;\n    fill_psd_record((psd *)&g_psd_scratch,OP_JUMP,\'\\x02\',\'\\0\',serial,filno,old_line,make_label_operand(old_label),(ea *)0x0,0,(char)(old_setting("GEN_OLD_SWITCH") & 4 ? 3 : CHAIN_SCRATCH_REG()));\n    emit_psd_record((psd *)&g_psd_scratch,0);\n    uVar2 = uVar2 | (old_setting("GEN_OLD_SWITCH") & 4 ? 8 : CHAIN_JUMP_REGS(2)); g_switch_cases = 0;\n    if (old_setting("GEN_OLD_JUMPREG") & 16384) g_last_chosen_reg = 3;\n  }\n  else if (use_compare_chain) {\n    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);\n  }\n'),
+    ('shcgen','generate_switch_statement','  else if (use_compare_chain) {\n    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);\n  }\n','  else if (use_compare_chain && old_setting("GEN_OLD_SWITCH") & 1) {\n    int *rec = (int *)g_switch_cases; int n;\n    old_line = uVar2; old_cases = g_switch_cases; old_count = g_switch_case_count; old_default = g_switch_default_label;\n    old_label = make_new_label_number(); uVar2 = 1;\n    for (n = 0; n < old_count; n++) if (rec[2 * n] < -0x80 || rec[2 * n] > 0x7f) uVar2 = 3;\n    fill_psd_record((psd *)&g_psd_scratch,OP_JUMP,\'\\x02\',\'\\0\',serial,filno,old_line,make_label_operand(old_label),(ea *)0x0,0,(char)(old_setting("GEN_OLD_SWITCH") & 4 ? 3 : CHAIN_SCRATCH_REG()));\n    emit_psd_record((psd *)&g_psd_scratch,0);\n    uVar2 = uVar2 | (old_setting("GEN_OLD_SWITCH") & 4 ? 8 : CHAIN_JUMP_REGS(2)); g_switch_cases = 0;\n    if (old_setting("GEN_OLD_JUMPREG") & 16384) g_last_chosen_reg = 3;\n  }\n  else if (use_compare_chain) {\n    uVar2 = emit_switch_compare_chain(serial,filno,uVar2);\n  }\n'),
     # 2: so does the jump through a table
     ('shcgen','generate_switch_statement','  else {\n    uVar2 = emit_switch_jump_table(serial,sw);\n  }\n','''  else if (old_setting("GEN_OLD_SWITCH") & 2) {
     old_table = 1; old_min = g_switch_min_case; old_max = g_switch_max_case;
@@ -857,6 +917,18 @@ choose_move_entry_register
 static void old_table(gen_node *n) {      /* an address that is a number or a symbol, added to a register: which one held it */
   gen_node *c; int k;
   if (n->op != IL_ADD || (n->type & 0xf8) != 0x40 && (n->type & 0xe0) != 0x80 || !n->child) return;
+  if (old_setting("GEN_OLD_TABLE") & 4) {         /* &table[i] itself, not what is there, with a variable as the index and a table at a fixed place */
+    gen_node *up = n->parent, *i = n->child;
+    while (up && (up->op == IL_CAST || up->op == IL_QUALIFY || up->op == IL_AMPER || up->op == IL_ADD && up->child->next == 0)) up = up->parent;
+    if (i->op == IL_AMPER || i->op == IL_CONST) i = i->next;
+    while (i && (i->op == IL_CAST || i->op == IL_SL || i->op == IL_MUL)) i = i->child;
+    if (up && up->op == IL_ASTER && (up->type & 0xe0) == 0x60) {        /* &table[i].array */
+      while (up->parent && up->parent->op == IL_QUALIFY) up = up->parent;
+      if ((up->type & 0xe0) == 0x60 || (up->type & 0xe0) == 0x80 || up->parent && up->parent->op == IL_AMPER) up = up->parent;
+    }
+    while (up && (up->op == IL_CAST || up->op == IL_AMPER)) up = up->parent;
+    if (up && up->op != IL_ASTER && (n->child->op == IL_SL || n->child->op == IL_MUL) && (n->child->next->desc->value.type & 0x1f) == 7 && i && i->op == IL_ID) return;
+  }
   for (c = n->child; c; c = c->next) {
     k = c->desc->value.type & 0x1f;
     if ((k == 7 || k == 0xd) && ((c->type & 0xf8) == 0x40 || (c->type & 0xe0) == 0x80 || c->desc->value.labels))
