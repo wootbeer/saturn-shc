@@ -280,7 +280,7 @@ From Panzer Dragoon itself, tried on the library after that:
   `mov.w @r14+,r2 / mov r2,r3 / shll2 r2 / shll2 r3`.
 - What is read from memory and then multiplied by a constant that isn't a power of two doesn't go into the register its address was in either
   (`GEN_OLD_RANK` 1024): `mov.l @(16,r14),r2 / mov.l @(24,r2),r3 / mov r3,r2 / shll r3 / add r2,r3`, 9 of 9 in the game. With a power of two
-  (`shll2 r2`) it does.
+  (`shll2 r2`) it does. So it does if the address was worked out first, as in `sine[t->turn & 4095] * 1536`: `add r1,r3 / mov.l @r3,r3 / mov r3,r2` (2 of 2).
 - An index that is a member out of reach of the short form, in an address that is made in r0, `t->list[t->which]->kind`, goes through two registers
   (`GEN_OLD_RANK` 2048): its address is made in r3 and it is read into r2: `mov.w =142,r3 / add r14,r3 / mov.b @r3,r2 / shll2 r2 / add #104,r0 /
   mov.l @(r0,r2),r0`, 28 of 28 in the game. SHC 5.0 has it all in r3. The library has no such place, and nothing else in the game changes.
