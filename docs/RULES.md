@@ -47,9 +47,12 @@ From Sega's library:
   Only the register of the table's address, not the one with the index, even though the sum ends up there: `add r3,r2 / mov.b @r2,r2`.
   Open: after `round - n` in the arguments of one call the game avoids that register too, but after 73 other subtractions it doesn't.
 - **Copying a struct** calls `_quick_mvn` or `_slow_mvn`, whatever its length. There is no `_quick_odd_mvn` or `_quick_evn_mvn` yet (`GEN_OLD_COPY=3`).
-- **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=421`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
+- **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=933`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
   that return. A branch that leaves a loop through its `break` isn't shortened, nor one to a written `break` at the end of a `switch` (`PEP_OLD_THREAD=7`), and there is no jump to an empty `default`.
   In a `switch`, the last comparison's `bt` goes when its case only jumps to what follows: `case 1: break;` at the end leaves `cmp/eq #1,r0` alone (256).
+  A comparison whose case only jumps (`case 1: while (x) ...`) goes straight to where that jump leads, if the case before runs into it; if nothing
+  runs into it, the jump stays and is jumped to (512). Three routines of the first episode came right and two nearer; nothing else changed,
+  in the game's main program or in Sega's library.
 - **Bytes and words at `@(d,rN)`** can be loaded to r0 only. They are copied to another register at once, 5.0 goes on in r0
   (`GEN_OLD_R0=103`), and a value isn't made in r0 because it will be stored there: `or r3,r2 / extu.w r2,r2 / mov r2,r0 / mov.w r0,@(2,r14)`.
 - **Extensions** (`GEN_OLD_EXT=7`): chars and shorts are extended before they are compared or tested, and so is an int put into one, before
@@ -243,6 +246,9 @@ Still to do, each seen in one or more routines:
   address and the test uses another one. Four routines came right that way.
 - Give a table its size when it is known. `extern Shape t[7]` with a `char` index lets the compiler see how large the product gets, and it adds or
   leaves out an `exts.b`. `extern Shape t[]` can't tell it.
+- Try the last `case` without its `break`, above all when an `if` in it ends with one: `if (x) { ...; break; }` and then the closing brace.
+- Try a limit that is used twice as a local value, `long near = 128;`, and turn the order of two such declarations round.
+- Try `if (a) x = a; else x = b;` where `x = a ? a : b;` is nearly right.
 - Try `((long *)t)[0] = 0;` for a first member that is cleared when the address should be ready before the value.
 
 These are habits of Panzer Dragoon's programmers. The next game's will be others, but the same differences matter.

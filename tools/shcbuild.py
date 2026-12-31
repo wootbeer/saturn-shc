@@ -179,7 +179,29 @@ static void old_templates(void) {
     # turned into one bf; 8: a jump to what follows dropped; 16: a block moved to behind the jump to it
     # PEP_OLD_SLOT, 4: what is stored by the register gbr is not put behind a jump
     ('shcpep','select_delay_slot_record',"    if ((((selected == '\\x01') && (op = cand->op, op != OP_NON_A0)) && (op != OP_NON_30)) &&","    if ((old_setting(\"PEP_OLD_SLOT\") & 4) && cand->ea2 && ((cand->ea2->type & 0x1f) == 0xb || (cand->ea2->type & 0x1f) == 0xc)) selected = '\\0';\n    if ((((selected == '\\x01') && (op = cand->op, op != OP_NON_A0)) && (op != OP_NON_30)) &&"),
-    ('shcpep','rewrite_branch_target_chains','  prev_block = (code_node *)0x0;\n  if (((byte)g_stage','  if (old_setting("PEP_OLD_JUMP") & 1 || old_setting("PEP_OLD_JUMP") & 2 && rec && (rec->op == OP_JUMPT || rec->op == OP_JUMPF)) return 0;\n  prev_block = (code_node *)0x0;\n  if (((byte)g_stage'),
+    ('shcpep','rewrite_branch_target_chains','  prev_block = (code_node *)0x0;\n  if (((byte)g_stage','  if (old_setting("PEP_OLD_JUMP") & 512 && send_case_on(rec)) goto old_send_on;\n  if (old_setting("PEP_OLD_JUMP") & 1 || old_setting("PEP_OLD_JUMP") & 2 && rec && (rec->op == OP_JUMPT || rec->op == OP_JUMPF)) return 0;\n old_send_on:\n  prev_block = (code_node *)0x0;\n  if (((byte)g_stage'),
+    # 512: but a switch's comparison is sent on, where the case before runs into the one that only jumps
+    ("shcpep","rewrite_branch_target_chains","int __cdecl rewrite_branch_target_chains(psd *rec)","""static symbol *label_of(short number) { symbol *y; for (y = g_symbol_hash[number % 0x3fd]; y && y->number != number; y = y->hash_next); return y; }
+static int send_case_on(psd *rec)
+{
+  code_node *b, *before = 0, *first = 0; psd *p, *last; symbol *y; short to;
+  if (!rec || !rec->ea1 || !rec->ea1->labels || !(to = rec->ea1->labels->labno1)) return 0;
+  if (rec->op == OP_JUMPT) {        /* the comparisons stand behind the cases */
+    for (b = g_current_node_list; b && b != g_current_block; b = b->next_block) if (b->labno == to) { y = label_of(to); return y && y->savelab; }
+    return 0;
+  }
+  if (rec->op != OP_JUMP) return 0;
+  for (p = find_previous_psd_record(g_current_block, rec); p; p = find_previous_psd_record(g_current_block, p))
+    if (p->op != OP_LABEL && p->op != OP_CLABEL && p->op != OP_DLABEL && p->op != OP_LINE) return 0;
+  for (b = g_current_node_list; b && b != g_current_block; b = b->next_block) if (block_has_code_records(b)) { before = b; first = 0; } else if (!first) first = b;
+  if (!b || !before || !(last = find_block_final_record(before)) || last->op == OP_JUMP || last->op == OP_RETURN) return 0;
+  for (b = first ? first : g_current_block; b; b = b->next_block) {
+    if (b->labno && b->labno != to && (y = label_of(b->labno)) && !y->savelab) y->savelab = to;
+    if (b == g_current_block) break;
+  }
+  return 0;
+}
+int __cdecl rewrite_branch_target_chains(psd *rec)"""),
     ('shcpep','invert_cond_branch_over_jump','  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_d_condbr_start','  if (old_setting("PEP_OLD_JUMP") & 4) return 0;\n  if (((byte)g_stage_flags & 2) != 0) {\n    _printf(s_d_condbr_start'),
     ('shcpep','delete_branch_to_next_label','  release_mode = 2;\n  rec = ','  if (old_setting("PEP_OLD_JUMP") & 8) return 0;\n  release_mode = 2;\n  rec = '),
     ('shcpep','move_target_block_after_jump',"  if ((op == OP_JUMP) || (op == OP_RETURN)) {\n    ok = rec","  if (old_setting(\"PEP_OLD_JUMP\") & 16) return 0;\n  if ((op == OP_JUMP) || (op == OP_RETURN)) {\n    ok = rec"),
