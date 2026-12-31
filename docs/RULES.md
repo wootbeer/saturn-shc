@@ -47,12 +47,17 @@ From Sega's library:
   Only the register of the table's address, not the one with the index, even though the sum ends up there: `add r3,r2 / mov.b @r2,r2`.
   Open: after `round - n` in the arguments of one call the game avoids that register too, but after 73 other subtractions it doesn't.
 - **Copying a struct** calls `_quick_mvn` or `_slow_mvn`, whatever its length. There is no `_quick_odd_mvn` or `_quick_evn_mvn` yet (`GEN_OLD_COPY=3`).
-- **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=933`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
+- **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=1957`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
   that return. A branch that leaves a loop through its `break` isn't shortened, nor one to a written `break` at the end of a `switch` (`PEP_OLD_THREAD=7`), and there is no jump to an empty `default`.
   In a `switch`, the last comparison's `bt` goes when its case only jumps to what follows: `case 1: break;` at the end leaves `cmp/eq #1,r0` alone (256).
   A comparison whose case only jumps (`case 1: while (x) ...`) goes straight to where that jump leads, if the case before runs into it; if nothing
   runs into it, the jump stays and is jumped to (512). Three routines of the first episode came right and two nearer; nothing else changed,
   in the game's main program or in Sega's library.
+  A jump that stands alone behind a label (`} else ...` around an `if` or a `switch`, the end of a loop) does send on the jumps and branches to that label
+  that were read before it, and then their equal ends are merged further away (1024). Not inside a `switch`, not behind `bt L / bra D / nop / L:`
+  (`if (...) break;` at the end of a loop keeps both jumps), and a `bt` or `bf` only as far as it reaches, 256 bytes. The first is the game's, the second
+  Sega's library, where source and output are both known; `MEM_Free` came right by it. A `default` emptied by such a merge keeps its jump.
+  Open: which of the two then goes on to the merged end, the last comparison's `bt` (the game) or the `bra` to the `default` (here).
 - **Bytes and words at `@(d,rN)`** can be loaded to r0 only. They are copied to another register at once, 5.0 goes on in r0
   (`GEN_OLD_R0=103`), and a value isn't made in r0 because it will be stored there: `or r3,r2 / extu.w r2,r2 / mov r2,r0 / mov.w r0,@(2,r14)`.
 - **Extensions** (`GEN_OLD_EXT=7`): chars and shorts are extended before they are compared or tested, and so is an int put into one, before
@@ -203,7 +208,7 @@ From Panzer Dragoon itself, tried on the library after that:
 - `add #-1,r2 / mov.b r1,@r2` isn't joined into `mov.b r1,@-r2`: 13 of 13 in the game (`PEP_AUTOINC` 2).
 
 These were found in the game. None makes Sega's library worse; the rules for tables and for joined blocks take it from 329 to 333 routines,
-and the later ones to 356.
+and the later ones to 357.
 
 ## Not solved yet
 Still to do, each seen in one or more routines:
