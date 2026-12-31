@@ -38,7 +38,7 @@ From Sega's library:
   - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
     constants before it went
   - so is a block with `stc` or `ldc` in it, as `set_imask` makes (10 more routines, none worse)
-- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=3545`, `GEN_OLD_LEFT=735`, `GEN_OLD_PICK=32415`): a tested value goes to r0; a scratch
+- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=3545`, `GEN_OLD_LEFT=1759`, `GEN_OLD_PICK=32415`): a tested value goes to r0; a scratch
   register that holds a known value is as good as an empty one; the left side of `a > b`, `a + b` and `a - b` gets its register first, and a product goes to the register of its left side; `*p` of
   a pointer variable is loaded into the register that held the address; the address of a call goes to r3 each time. The registers wanted for a value take turns as the others do, whatever they still hold
   (`GEN_OLD_RANK` 16 and 64). The spare register of a jump is picked as if none had been chosen before it (`GEN_OLD_JUMPREG=24320`).
@@ -191,6 +191,9 @@ From Sega's library:
   array of structs or any product cast to a short: an `exts.w` follows it.
 - **`(x >> 20) + 16`**: a number added to a long shifted right by 16 to 23 goes to another scratch register, `exts.w r3,r2 / add #16,r2`
   (`GEN_OLD_LEFT` 512). 72 of 72 in the game.
+- **`t->list[i][2] = t->at[2]`**, where `i * 12` is held in r5 and not used again after this: the address goes to the register the list was loaded into,
+  `mov.l @(r0,r4),r3 / add r5,r3`, and r5 is left alone (`GEN_OLD_LEFT` 1024). 5.0 adds the other way, `add r3,r5`. Only where the value has yet to be
+  loaded: with the value in a register, and for an address that is read, the game does as 5.0. Seen in 3 routines of the game; the library has no case.
 - An unsigned value from memory is extended before it is tested (`GEN_OLD_TEST=1`), and what r0 holds is forgotten at a conditional branch
   (`PEP_R0_FORGET=3`).
 - `x |= 32` on a field out of reach doesn't use r0 as the index when `or` needs it (`GEN_OLD_MEMBER=1`).

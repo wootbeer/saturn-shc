@@ -1054,9 +1054,20 @@ static void old_table(gen_node *n) {      /* an address that is a number or a sy
   }
 }
 // entry: """),
+    # GEN_OLD_LEFT 1024: a loaded address plus a variable goes to the address's register, also where the variable isn't used
+    # again, if a value is stored there that has yet to be loaded
     # GEN_OLD_LEFT 512: a number added to `x >> 16` to `x >> 23` goes to a register of its own
-    ('shcgen','generate_operator_by_template',"LAB_00423356:\n","LAB_00423356:\n  if (left_opnd->desc->opnd_class == '\\0' && fresh_sum(node)) { left_opnd->desc->opnd_class = '\\x01'; reselect = 1; }\n"),
-    ('shcgen','generate_operator_by_template','extern int old_tables;\n',"""static int fresh_sum(gen_node *n) {
+    ('shcgen','generate_operator_by_template',"LAB_00423356:\n","LAB_00423356:\n  if (left_opnd->desc->opnd_class == '\\0' && fresh_sum(node)) { left_opnd->desc->opnd_class = '\\x01'; reselect = 1; }\n  if (keep_right(node)) { right->desc->opnd_class = '\\x01'; reselect = 1; }\n"),
+    ('shcgen','generate_operator_by_template','extern int old_tables;\n',"""static int keep_right(gen_node *n) {
+  gen_node *l = n->child, *r = l ? l->next : 0, *up = n, *v;
+  if (!(old_setting("GEN_OLD_LEFT") & 1024) || n->op != IL_ADD || n->type != 0x1c || !r || r->desc->opnd_class != '\\0' || l->desc->opnd_class != '\\x03') return 0;
+  if ((r->desc->value.type & 0x1f) != 1 || (unsigned char)r->desc->value.base < 4) return 0;
+  while (up->parent && up->parent->child == up && (up->parent->op == IL_CAST || up->parent->op == IL_ADD || up->parent->op == IL_AMPER || up->parent->op == IL_ASTER || up->parent->op == IL_QUALIFY)) up = up->parent;
+  if (!up->parent || up->parent->op != IL_ASSIGN || up->parent->child != up) return 0;
+  for (v = up->next; v && v->op == IL_CAST; v = v->child) ;
+  return v && (v->op == IL_ASTER || v->op == IL_QUALIFY);
+}
+static int fresh_sum(gen_node *n) {
   gen_node *s = n->child, *c;
   if (!(old_setting("GEN_OLD_LEFT") & 512) || n->op != IL_ADD || !s || !s->next || s->next->op != IL_CONST) return 0;
   while (s->op == IL_CAST && s->child) s = s->child;
