@@ -66,9 +66,14 @@ From Sega's library:
 - **Extensions** (`GEN_OLD_EXT=7`): chars and shorts are extended before they are compared or tested, and so is an int put into one, before
   it is stored. 5.0 leaves out all of these. One is dropped after all: that of r0 when r0 gets a constant next (`PEP_OLD_EXT=64`).
   And that of any other register if it gets a local variable next, or a constant below 0 (`PEP_OLD_EXT=3072`; the library has no case).
-- **A 0 used only twice in a block** (`MDL_OLD_ZERO=1`) isn't kept in a register if one use puts it into a char or short behind a pointer and the
-  other, after it, into a pointer: `s->side = 0; ... t->routine = 0;` loads `mov #0,r0` and `mov #0,r3`. The first goes through r0 anyway, so nothing is
-  gained. With a global (`mov.b r3,@r2`), a third use, or the pointer first it is kept. From two routines of the game; the library has no case.
+- **A 0 used twice in a block** (`MDL_OLD_ZERO=1`) isn't kept in a register if the first use stands inside braces that end before the second:
+  after a macro in braces with `s->side = 0;`, `t->routine = 0;` loads a 0 of its own. The other way round, `t->routine = 0;` and then the macro, both
+  get the one register, and so they do without the braces. From two routines of the game, and none loses by it; the library has no case.
+- **A loop whose rounds were counted needs no test in front** (`MDL_OLD_RUNS=1`). 5.0 forgets the count when it turns `i < 4` into a comparison of a
+  pointer to a named table with the table's end, and then writes `cmp/hs / bt` before the loop. The game has that nowhere. `for (i = 0; i < 4; i++)`
+  over `extern struct { void *list; } lists[4]` came right by it, and a loop that counts down keeps its jump to the test.
+- **Rounds written out**: a loop with nine statements or fewer three times if its rounds can be divided by three, else twice if they are even; with more
+  statements four times. That is 5.0's rule and the game's.
 - **Bit fields** (`GEN_OLD_BITS=5`): one in 32 bits is written by calling `_bfslu`, never by `or #4,r0`. Sega's libraries do that 239
   times. A constant put into one counts as a use and is kept in a register (`MDL_OLD_IMM=4`): `mov #1,r13 / ... / mov r13,r0`.
   A constant that isn't in a register goes in by its byte, with both `and` and `or` even for a single bit: `mov.b @r3,r0 / and #191,r0 /

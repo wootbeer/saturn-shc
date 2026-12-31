@@ -399,9 +399,26 @@ static int always_first(bblock *b) {
     ('shcmdl','collect_register_candidate','// entry: ','extern int old_group, old_fits;\n// entry: '),
     ('shcmdl','weigh_common_expression_candidates','// entry: ','extern int old_group, old_fits;\n// entry: '),
     ('shcmdl','collect_register_candidate','ARGCONST_FIT(4,operand->parent,iVar1,value,0)','(old_group = 2, old_fits = ARGCONST_FIT(4,operand->parent,iVar1,value,0), old_group = 0, old_fits)'),
-    # MDL_OLD_ZERO: a 0 used twice in one block isn't kept in a register, if one of the two is put into a char or short behind a pointer, which
-    # takes r0 anyway, and after that the other 1: into a pointer, 2: into anything of 32 bits
-    ('shcmdl','weigh_common_expression_candidates','      if (1 < priority) {\n','      if (old_setting("MDL_OLD_ZERO") && priority == 2) {\n        int narrow = 0, wide = 0, first = 0;\n        for (use = cdata->uses; use != (const_use *)0x0; use = use->next)\n          for (node = use->node; node != (il_node *)0x0; node = node->cmnexp == (il_node *)0x0 ? (il_node *)0x0 : node->refchn)\n            if (node->op == IL_CONST && node->val == 0 && node->parent != (il_node *)0x0 && node->parent->op == IL_ASSIGN) {\n              if (first == 0) first = (node->parent->type & 0xf8) <= 8 ? 1 : 2;\n              if ((node->parent->type & 0xf8) <= 8) narrow += node->parent->child->op == IL_ID ? 2 : 1;\n              else if ((node->parent->type & 0xf8) == 0x40 || old_setting("MDL_OLD_ZERO") & 2 && (node->parent->type & 0xe0) == 0) wide++;\n            }\n        if (narrow == 1 && wide == 1 && first == 1 && (cdata->uses->next == (const_use *)0x0 || cdata->uses->block == cdata->uses->next->block)) priority = 0;\n      }\n      if (1 < priority) {\n'),
+    # MDL_OLD_RUNS=1: a loop whose rounds were counted needs no test in front, also when its test has become one of a pointer to a table since
+    ('shcmdl','compute_loop_trip_counts','        compute_loop_trip_count(test);\n','        compute_loop_trip_count(test);\n        if (old_setting("MDL_OLD_RUNS")) {\n          if (lp->repet != 0) lp->node->flag2 |= 0x4000;\n          else if (lp->node->flag2 & 0x4000 && test->child->next->op != IL_CONST) lp->flag |= 0x8000;\n        }\n'),
+    # MDL_OLD_ZERO: a 0 used twice in one block isn't kept in a register, if the first is put away inside braces, such as a macro's, that end before
+    # the second
+    ('shcmdl','weigh_common_expression_candidates','// entry: ',"""/* the braces that a node stands in */
+static il_node *old_braces(il_node *n) { while (n && n->op != IL_BLOCK) n = n->parent; return n; }
+static int old_apart(const_data *cdata) {
+  const_use *use; il_node *n, *at[2], *b; int k = 0;
+  for (use = cdata->uses; use; use = use->next)
+    for (n = use->node; n; n = n->cmnexp ? n->refchn : 0) {
+      if (n->op != IL_CONST || n->val != 0 || !n->parent || n->parent->op != IL_ASSIGN || k == 2 || use->block != cdata->uses->block) return 0;
+      at[k++] = n;
+    }
+  if (k != 2) return 0;
+  b = old_braces(at[1]);
+  for (n = old_braces(at[0]); n && n != b; n = old_braces(n->parent)) if (old_braces(n->parent) == b) return 1;
+  return 0;
+}
+// entry: """),
+    ('shcmdl','weigh_common_expression_candidates','      if (1 < priority) {\n','      if (old_setting("MDL_OLD_ZERO") && priority == 2 && old_apart(cdata)) priority = 0;\n      if (1 < priority) {\n'),
     ('shcmdl','weigh_common_expression_candidates','ARGCONST_FIT(1,node->parent,iVar1,value,use)','(old_group = 1, old_fits = ARGCONST_FIT(1,node->parent,iVar1,value,use), old_group = 0, old_fits)'),
     ('shcmdl','is_immediate_operand','    if (op->child->op == IL_B_QUALIFY) {\n','    if (op->child->op == IL_B_QUALIFY && !(old_setting("MDL_OLD_IMM") & 4)) {\n'),
     ('shcmdl','is_immediate_operand','  case IL_A_OR:\n    kind = op->type & 0xf8;\n','  case IL_A_OR:\n    if (old_setting("MDL_OLD_IMM") & 8) break;\n    kind = op->type & 0xf8;\n'),
