@@ -382,6 +382,26 @@ static int always_first(bblock *b) {
     ('shcmdl','weigh_common_expression_candidates','->parent->child->op != IL_B_QUALIFY)','->parent->child->op != IL_B_QUALIFY || old_setting("MDL_OLD_IMM") & 4)'),
     ('shcmdl','materialize_constant_lreg','->parent->child->op != IL_B_QUALIFY)','->parent->child->op != IL_B_QUALIFY || old_setting("MDL_OLD_IMM") & 4)'),
     ('shcmdl','write_lreg_numbers','->parent->child->op != IL_B_QUALIFY)','->parent->child->op != IL_B_QUALIFY || old_setting("MDL_OLD_IMM") & 4)'),
+    # MDL_OLD_COPY: `b = a`, both in registers: 5.0 gives them one register if it can. 1: never
+    ('shcmdl','coalesce_copy_webs','  plVar3 = g_lreg_list;\n  do {\n','  old_pair_count = 0;\n  if (old_setting("MDL_OLD_COPY") & 1) return 0;\n  plVar3 = g_lreg_list;\n  do {\n'),
+    # MDL_OLD_COPY: `b = a`, both in registers: 5.0 gives them one register if it can. 1: never; 2: not if a is a variable that got what a pointer gave (a = *p)
+    ('shcmdl','coalesce_copy_webs','  plVar3 = g_lreg_list;\n  do {\n','  old_pair_count = 0;\n  if (old_setting("MDL_OLD_COPY") & 1) return 0;\n  plVar3 = g_lreg_list;\n  do {\n'),
+    ('shcmdl','coalesce_copy_webs','// entry: ','''void *old_pairs[2][64]; int old_pair_count;
+static int old_apart(lreg *b, dutbl *def) {     /* b = a, and a what a pointer gave: they stay apart */
+  if (!(old_setting("MDL_OLD_COPY") & 2) || def->node->child->next->op != IL_ASTER || def->node->child->symx <= 0) return 0;
+  if (old_pair_count < 64) { old_pairs[0][old_pair_count] = b; old_pairs[1][old_pair_count++] = (void *)def->node->val3; }
+  return 1;
+}
+// entry: '''),
+    ('shcmdl','coalesce_copy_webs','if ((((def != (dutbl *)0x0) && (def->node->op == IL_ASSIGN)) &&','if ((((def != (dutbl *)0x0) && (def->node->op == IL_ASSIGN) && !old_apart(plVar3, def)) &&'),
+    # 4: and not in the same place on the stack either
+    ('shcmdl','allocate_registers','// entry: ','extern void *old_pairs[2][64]; extern int old_pair_count;\n// entry: '),
+    ('shcmdl','allocate_registers','    sort_lregs_by_profit();\n','''    sort_lregs_by_profit();
+    if (old_setting("MDL_OLD_COPY") & 4) {
+      int i; void *x[2], *y[2];
+      for (i = 0; i < old_pair_count; i++) { x[0] = y[0] = 0; x[1] = old_pairs[0][i]; y[1] = old_pairs[1][i]; add_lreg_clash(x, y); }
+    }
+'''),
     # PEP_OLD_COPY: what *p++ gives and is stored by the next instruction, and not used after that, goes through r1
     ('shcpep','form_predecrement_postincrement_addressing','// entry: 004120d0\n','''static void old_copy(code_node *node, psd *load, psd *add) {
   psd *store = find_next_psd_record(node, load), *r; uint x, seen = 0;

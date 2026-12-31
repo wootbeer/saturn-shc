@@ -78,6 +78,11 @@ From Sega's library:
 - `x &= ~0x26` with a 16-bit x is `mov #-39`, 5.0 loads H'0000FFD9 (`MDL_OLD_MASK` 1 and 2 of 15).
 - `x & 0xffff` is `and` with H'0000FFFF from the pool, also as `x &= 0xffff` (`MDL_OLD_MASK` 4 and 8); 5.0 makes it `extu.w`, and so does the arcade's.
   So an `extu.w` in old code comes from an unsigned short, never from a mask.
+- **Copies of what a pointer gave** (`MDL_OLD_COPY=6`): with `a = *p; b = a;` both in registers, 5.0 makes one variable of the two. The compiler of 1994
+  keeps them apart if `a` is a variable of the program (2), and they don't share a place on the stack either (4). Other copies are joined as in 5.0;
+  keeping all of them apart (1) spoils some 60 exact routines. Nothing exact is lost with 6 in Panzer Dragoon, and nothing changes in Sega's library.
+  One routine comes much nearer (`take_hits`, 0.84 to 0.91), and the frame of another is right to the byte; one that isn't solved goes further off
+  (`see_band`, 0.79 to 0.61), so there may be more to this.
 - **Masks** (`MDL_OLD_IMM=1`, with the 4 above 5): in `(x & 4) == 4` the 4 is used twice and gets a register (`mov #4,r7 / and r7,r3 / cmp/eq r7,r3`). 5.0
   takes the second one for an immediate that costs nothing (`and #4,r0 / cmp/eq #4,r0`). The game has 30 of the first kind and 3 of
   the second, as the atolm project (Panzer Dragoon Saga) counted before us. DMA: 0.733 to 0.881 with this rule alone. Only the same constant counts:
