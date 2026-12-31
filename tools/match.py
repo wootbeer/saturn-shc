@@ -87,9 +87,10 @@ def ours(o,name,a,z,where,base):
 def prepare(folder,sources):
     """the sources, and the headers, in the place where the compiler looks"""
     d=F.W+'/src/'+folder; os.makedirs(d,exist_ok=True)
-    for f in glob.glob(F.T.STD+'/*.h')+list(sources):
-        b=open(f,'rb').read(); p=d+'/'+os.path.basename(f).lower()
-        if not os.path.exists(p) or open(p,'rb').read()!=b: open(p,'wb').write(b)
+    for p,f in {d+'/'+os.path.basename(f).lower():f for f in glob.glob(F.T.STD+'/*.h')+list(sources)}.items():
+        b=open(f,'rb').read()       # the last of a name counts; others may be compiling here, so nothing is ever half written
+        if not os.path.exists(p) or open(p,'rb').read()!=b:
+            t='%s~%d'%(p,os.getpid()); open(t,'wb').write(b); os.replace(t,p)
 
 
 OFF=set()          # routines that agree only when the scheduler takes them to be two bytes further

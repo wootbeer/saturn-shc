@@ -15,10 +15,27 @@ OLD=[
     # GEN_OLD_INDEX: a table's address isn't put into r0 to read by @(r0,index): 1 a symbol's, 2 a number (a load), 4 a number (a store);
     # 8: where p->table[3] is too far away for @(disp,rN), its address is added up, not p->member's: that goes through r0 as in 5.0
     ('shcgen','fold_large_displacement_into_r0_index','  sVar1 = classify_address_operand(left);','  if (old_setting("GEN_OLD_INDEX") & 8) return 0;\n  sVar1 = classify_address_operand(left);'),
+    # 32: where a value goes from memory to memory, and the address it goes to has to be added up (out of reach, or with an index), the add of
+    # a pointer kept on the stack stays an instruction of its own: `f->at[2] = hit[2]`. shcpep joins the two, but not at the end of a block
+    ('shcgen','fold_address_add','// entry: ',"""static int stands_for_itself(gen_node *read, gen_node *pointer) {
+  gen_node *to = read->parent;
+  int at = 0;
+  if (!to || to->op != IL_ASSIGN || to->child == read || pointer->op != IL_ID) return 0;
+  if ((pointer->desc->value.type & 0x1f) != 8 || pointer->desc->value.base != 'l') return 0;
+  if (to->child->op != IL_ASTER) return 0;
+  for (to = to->child->child; to; to = to->child) {
+    if (to->op == IL_QUALIFY) at += to->val2;
+    else if (to->op == IL_ADD && to->child->next->op == IL_CONST) at += to->child->next->val;
+    else if (to->op == IL_ADD) return 1;
+    else if (to->op != IL_CAST) break;
+  }
+  return at < 0 || at > 60;
+}
+// entry: """),
     ('shcgen','fold_address_add_sub','displacement_ok_for_dereference(node,fold_flags & 4);','displacement_ok_for_dereference(node,old_setting("GEN_OLD_INDEX") & 16 ? 0 : fold_flags & 4);'),
     ('shcgen','fold_address_add','    if (MEM_INDEX_PLAIN(node,left,right,left_class)) {','    if (left_class == 7 && right_class == 1 && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n    if (MEM_INDEX_PLAIN(node,left,right,left_class)) {'),
     ('shcgen','fold_address_add','    if (MEM_INDEX_PLAIN(node,left,right,right_class)) {','    if (right_class == 7 && left_class == 1 && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n    if (MEM_INDEX_PLAIN(node,left,right,right_class)) {'),
-    ('shcgen','fold_address_add','  STORE_INDEX_TRACE(node,left,right,left_class,right_class,','    if (pgVar9->op == IL_ASTER) {\n      int number = left_class == 3 || right_class == 3 ? (left_class == 3 ? peVar7 : peVar6)->disp : 0;\n      if ((left_class == 1 || right_class == 1) && (left_class == 7 || right_class == 7) && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n      if ((left_class == 7 || right_class == 7) && number != (short)number && (old_setting("GEN_OLD_INDEX") & (pgVar9->parent && pgVar9->parent->op == IL_ASSIGN && pgVar9->parent->child == pgVar9 ? 4 : 2))) return 0;\n    }\n  STORE_INDEX_TRACE(node,left,right,left_class,right_class,'),
+    ('shcgen','fold_address_add','  STORE_INDEX_TRACE(node,left,right,left_class,right_class,','    if (pgVar9->op == IL_ASTER) {\n      int number = left_class == 3 || right_class == 3 ? (left_class == 3 ? peVar7 : peVar6)->disp : 0;\n      if ((left_class == 1 || right_class == 1) && (left_class == 7 || right_class == 7) && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n      if ((left_class == 7 || right_class == 7) && number != (short)number && (old_setting("GEN_OLD_INDEX") & (pgVar9->parent && pgVar9->parent->op == IL_ASSIGN && pgVar9->parent->child == pgVar9 ? 4 : 2))) return 0;\n\n      if (old_setting("GEN_OLD_INDEX") & 32 && stands_for_itself(pgVar9, left_class == 3 ? right : left)) return 0;\n    }\n  STORE_INDEX_TRACE(node,left,right,left_class,right_class,'),
     # GEN_OLD_RANK=1: a scratch register that still holds a known value is as good as an empty one; 2: r1 comes after r2 and r3;
     # 4: the register chosen last is as good as any; 8: so are those of the last operator
     ('shcgen','rank_register_choice',"""  if (((contents[reg_id].flags & 0x40) != 0) || (contents[reg_id].value != 0)) {
@@ -438,6 +455,16 @@ static int old_apart(lreg *b, dutbl *def) {     /* b = a, and a what a pointer g
     ('shcpep','retarget_result_to_copy_destination','(dst_reg = register_referenced_between(node,start,to,dst_reg), dst_reg == \'\\0\')','(dst_reg = register_referenced_between(node,start,old_setting("PEP_OLD_COPY") & 2 && to->op == OP_MOV_LOC && find_previous_old(node,to) && find_previous_old(node,to) != start ? find_previous_old(node,to) : to,dst_reg), dst_reg == \'\\0\')'),
     ('shcpep','retarget_result_to_copy_destination','int __cdecl retarget_result_to_copy_destination(code_node *node)','static psd *find_previous_old(code_node *node, psd *rec) {\n  psd *p = node->psd, *n;\n  while (p && (n = find_next_psd_record(node, p)) != rec) p = n;\n  return p;\n}\nint __cdecl retarget_result_to_copy_destination(code_node *node)'),
     # PEP_OLD_MERGE: blocks are joined again after the jumps to jumps are shortened, so the slot of the second one's jump is filled
+    # PEP_OLD_FOLD=1: `add #4,r2; mov.l @r2,r1` is joined to `mov.l @(4,r2),r1` also where r2 is loaded from the stack next. 5.0 counts
+    # that load as a use of r2
+    ('shcpep','fold_address_add_into_following_load','uVar1 = register_referenced_between(node,rec,to,reg), uVar1 != \'\\0\'','uVar1 = loaded_anew(node,rec,to,reg) ? 0 : register_referenced_between(node,rec,to,reg), uVar1 != \'\\0\''),
+    ('shcpep','fold_address_add_into_following_load','// entry: ',"""static int loaded_anew(code_node *node, psd *from, psd *to, uchar reg) {
+  if (!old_setting("PEP_OLD_FOLD") || to->op != OP_MOV_LOC || !to->ea1 || !to->ea2 || (to->ea1->type & 0x1f) == 1 || (to->ea2->type & 0x1f) != 1) return 0;
+  while ((from = find_next_psd_record(node, from)) && from != to)
+    if (operand_uses_register(from, reg, 1) || operand_uses_register(from, reg, 2)) return 0;
+  return from == to;
+}
+// entry: """),
     ('shcpep','optimize_current_node_list','    PEPPOST(5, optimize_flow_graph());\n','    PEPPOST(5, optimize_flow_graph());\n    if (old_setting("PEP_OLD_MERGE") & 2) delete_dead_labels_from_node_list();\n    if (old_setting("PEP_OLD_JUMP") & 256) { extern int old_last_branches; symbol *y;\n      old_last_branches = 1;\n      for (pcVar1 = g_current_node_list; pcVar1 != (code_node *)0x0; pcVar1 = pcVar1->next_block) if (pcVar1->labno) {\n        for (y = g_symbol_hash[pcVar1->labno % 0x3fd]; y && y->number != pcVar1->labno; y = y->hash_next);\n        if (y && y->label_psd && y->label_psd->op == OP_LABEL) delete_branch_to_next_label(y->label_psd); }\n      old_last_branches = 0; }\n    if (old_setting("PEP_OLD_MERGE") & 1) merge_fallthrough_blocks_and_drop_unused_labels();\n'),
     # PEP_OLD_SLOT 8: a jump to where the equal ends of two blocks were joined, and that begins with @(r0,rN): if r0 has held its constant for
     # longer, the second load of it goes, and the slot stays empty; 16: only if it is a constant from the pool, else what is before it goes there
@@ -718,6 +745,19 @@ static int old_takes_place(il_node *n) {
     ("shcasm", "commit_scheduled_pipeline_entry",
      """    g_pipeline_code_offset = g_pipeline_code_offset + '\\x04';""",
      """    g_pipeline_code_offset = g_pipeline_code_offset + (old_setting("ASM_OLD_ISSUE") & 4096 ? 2 : 4);"""),
+    # 16777216: `movt rN / add #-1,rN / neg rN,rN`, the opposite of the T bit, counts as two instructions
+    ("shcasm", "commit_scheduled_pipeline_entry",
+     """  g_pipeline_window[index].next = -2;
+""",
+     """  g_pipeline_window[index].next = -2;
+  if (old_setting("ASM_OLD_ISSUE") & 16777216) {
+    static int seen;
+    psd *r = &g_pipeline_window[index].rec;
+    if (r->op == OP_MOVT) seen = 1;
+    else if (seen == 1 && r->op == OP_ADD && r->ea1 && (r->ea1->type & 0x1f) == 7 && r->ea1->disp == -1) seen = 2;
+    else { if (seen == 2 && r->op == OP_NEG) g_pipeline_code_offset -= 2; seen = 0; }
+  }
+"""),
     # PHASE_LOG=file: and every choice it makes: the entry in the window, its operation, the address, the number of entries
     ("shcasm", "commit_scheduled_pipeline_entry",
      """  g_pipeline_window[index].next = -2;
@@ -1092,6 +1132,12 @@ LAB_0040dfd7:
     { ea *from = rec->ea1, *into = rec->ea2;     /* 512: a read from the stack counts 2 while something is pushed; 1024: and taking that back 4 */
       if ((unsigned)from > 0xffff && (from->type & 0x1f) == 4 && from->base == 15) { if (old_setting("PEP_OLD_POOL") & 1024) local_4 = 4; }
       else if (old_setting("PEP_OLD_POOL") & 512 && op == OP_MOV_LOC && rec->sptravel && (unsigned)into > 0xffff && (into->type & 0x1f) == 1) local_4 = 2;
+    }
+    if (old_setting("PEP_OLD_POOL") & 8192) {     /* `movt / add #-1 / neg` counts 2 in all */
+      static int seen;
+      if (op == OP_MOVT) seen = 1;
+      else if (seen == 1 && op == OP_ADD && (rec->ea1->type & 0x1f) == 7 && rec->ea1->disp == -1) seen = 2;
+      else { if (seen == 2 && op == OP_NEG) local_4 = -2; seen = 0; }
     }
   }"""),
     ("shcpep", "decide_literal_pool_placement",

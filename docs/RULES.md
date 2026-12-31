@@ -17,7 +17,7 @@ A rule that helps one routine and harms two is the wrong rule: the cause is else
 
 ## The rules
 From Sega's library:
-- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=10881526`, `ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`, `ASM_OLD_RESULT=3`,
+- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=27658742`, `ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`, `ASM_OLD_RESULT=3`,
   `ASM_OLD_KEEP=6`). `shcfit.py order` takes the blocks that have the same instructions as
   Sega's: 1274 of 1367 are in the same order. Those looked at come to the scheduler in another order. The rules:
   - at an address divisible by 4 anything may come, at the others no access to memory; so a routine must be compared where the
@@ -33,6 +33,7 @@ From Sega's library:
     `ASM_OLD_ISSUE`): 10 places in the game, 3 the other way because of the exception, no change in the library
   - the load of a constant right before a load through `@(r0,rn)` delays the latter only within the same round of the scheduler; if it was the
     last of its round, it doesn't (8388608 of `ASM_OLD_ISSUE`)
+  - `movt rN / add #-1,rN / neg rN,rN`, a one-bit field compared with 1, counts as two instructions for where a line begins (16777216)
   - it sees 31 instructions at once, 5.0 sees 32
   - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
     constants before it went
@@ -155,7 +156,7 @@ From Sega's library:
 - An unsigned value from memory is extended before it is tested (`GEN_OLD_TEST=1`), and what r0 holds is forgotten at a conditional branch
   (`PEP_R0_FORGET=3`).
 - `x |= 32` on a field out of reach doesn't use r0 as the index when `or` needs it (`GEN_OLD_MEMBER=1`).
-- **Where the constants are written** (`PEP_OLD_POOL=6147`): the compiler adds up what the code since the last constants may come to, and at a
+- **Where the constants are written** (`PEP_OLD_POOL=14339`): the compiler adds up what the code since the last constants may come to, and at a
   jump that passes 462 bytes it writes them behind the jump before. That rule and that limit are 5.0's. The old one has the limit for
   longs too, and counts an address each time it is used. A plain number is counted once between two jumps (2048), as 5.0 does with
   addresses as well: `mov.w =0301,r1` in five statements is 5 * 4 + 2 bytes. Where there is no jump for so long that the constants must be written in the
@@ -164,10 +165,11 @@ From Sega's library:
   | what | size |
   |---|---|
   | a routine's start | 60 |
+  | `movt / add #-1 / neg`, a one-bit field compared with 1 | 2 in all (8192) |
   | its end | 52 |
   | a return before the end | 24 |
   | a constant | 4, and its own size again if it is written: 4, 6 or 8 |
-  | an access to a local | 8; in the game a long read from the stack is 10, or 2 while something is pushed, and taking back what was pushed is 4 (`PEP_OLD_POOL=7943`: 4, 256, 512 and 1024 on top of 6147, in the profile `panzer`; the library is a little better with 8 everywhere) |
+  | an access to a local | 8; in the game a long read from the stack is 10, or 2 while something is pushed, and taking back what was pushed is 4 (`PEP_OLD_POOL=16135`: 4, 256, 512 and 1024 on top of 14339, in the profile `panzer`; the library is a little better with 8 everywhere) |
   | the address of a local | 2, 4 or 6: 2 more than 5.0's |
   | a call; a jump; a conditional jump | 10; 10; 14, as in 5.0 |
   | anything else | 2, as in 5.0 |
@@ -180,7 +182,12 @@ From Sega's library:
   first routines aren't there yet.
   `PEP_POOL_EACH=n` starts every routine at n: a way to see whether one is right but for its neighbours.
 
-- **Some files of a game may place them otherwise** (`PEP_OLD_POOL=1823`: 8 and 16 on top of 1799, which is 7943 without 2048 and 4096). 462 is then the limit only from a routine's start and where the
+- Open: in the first episode's boss routines `step_06091884`, `step_06091EF8` and `step_06094BF0` the first constants come right only if the routine's start is
+  48 and not 60, exactly 48. `step_060976D4` of the same file needs 60, `step_06095854` and `step_06095290` have the same bytes only with 60, and the main program
+  loses the bytes of 127 routines with 48. `step_06091884` and `step_06095854` save the same registers and have the same frame, so it may be something
+  between the start and the first constants. It isn't the loads of kept addresses, nor the calls of `_bfslu`,
+  nor 8 for a stack read with 12 for `bt`: each makes the three exact and spoils others.
+- **Some files of a game may place them otherwise** (`PEP_OLD_POOL=1823`: 8 and 16 on top of 1799, which is 16135 without 2048, 4096 and 8192). 462 is then the limit only from a routine's start and where the
   code holds a 16-bit constant; else it is 5.0's 972. A 16-bit constant behind the last jump doesn't count if that jump was already past 462.
   In Panzer Dragoon it is so in `gauge.c`; `draw.c`, `collide.c` and `options.c` have 462 everywhere, and so has the library.
   Why isn't known. A source file can say it itself, in a line `compiler: PEP_OLD_POOL=1823`, which `match.py` reads.
@@ -215,7 +222,10 @@ From Panzer Dragoon itself, tried on the library after that:
 - The jump from a `switch` to its comparisons keeps r3 free for itself, not r1 (4 of `GEN_OLD_SWITCH=23`). It shows when a variable dies there: one that
   was given a saved register moves to the lowest scratch register that is free for its whole life, so `while ((what = *p++) != 0) switch (what)` is
   `mov.l @r4+,r1 / tst r1,r1 / ... / mov r1,r0`. With the jump keeping r1, it was r2. One routine of the library is nearer to it, none further.
-- A table's address is never put into r0 to read `@(r0,index)`: it is added to the index. No case in the whole game (`GEN_OLD_INDEX=27`).
+- A table's address is never put into r0 to read `@(r0,index)`: it is added to the index. No case in the whole game (`GEN_OLD_INDEX=59`).
+- `f->at[2] = hit[2]`, with `hit` kept on the stack and the target too far off for `@(n,rN)`: the read's `add #8,r2` stays an instruction of its own
+  (32 of `GEN_OLD_INDEX`). A later stage joins it to `mov.l @(8,r2),r1`, also where r2 is loaded from the stack next (`PEP_OLD_FOLD=1`; 5.0 takes
+  that load for a use of r2), but not at the end of a block, and there the game has the two apart.
 - So for what is out of reach of `@(disp,rN)`: the address of an array's element is added up (`mov r4,r3 / add #32,r3 / mov.w @r3,r2`), a plain member is read
   by `@(r0,rN)` (8 and 16 of the same setting). The code tells the two apart, which helps to find the structures.
 - Blocks are joined again once jumps to jumps are shortened, so the slot of the next jump is filled (`PEP_OLD_MERGE=1`).
