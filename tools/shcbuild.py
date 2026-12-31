@@ -45,8 +45,10 @@ OLD=[
     # GEN_OLD_RANK 256: what is stored to memory comes after the register its address was in, for the value on its way there; 512: any value
     ('shcgen','rank_register_choice',"!(old_setting(\"GEN_OLD_RANK\") & 8)) {","!(old_setting(\"GEN_OLD_RANK\") & 8) || contents != g_fpr_contents && (bit & old_avoid)) {"),
     ('shcgen','rank_register_choice',"// entry: ","unsigned old_avoid;\n// entry: "),
-    ('shcgen','assign_template_slot_registers',"// entry: ","extern unsigned old_avoid;\nstatic unsigned old_source(gen_node *n) {\n  gen_node *r; int k;\n  if (n == 0 || n->op != IL_ASSIGN && !(old_setting(\"GEN_OLD_RANK\") & 512) || !(r = n->child) || !(r = r->next)) return 0;\n  if (r->op == IL_ASSIGN && old_setting(\"GEN_OLD_VALUE\") & 16) return 0;\n  k = r->desc->value.type & 0x1f;\n  return k != 1 && k != 7 && k != 0xd && k ? ea_register_mask(&r->desc->value) & 0xe : 0;\n}\n// entry: "),
+    ('shcgen','assign_template_slot_registers',"// entry: ","extern unsigned old_avoid;\nstatic unsigned old_source(gen_node *n) {\n  gen_node *r; int k;\n  if (n && n->op == IL_MUL && old_setting(\"GEN_OLD_RANK\") & 1024 && (r = n->child) && r->next && r->next->op == IL_CONST && (r->next->val & r->next->val - 1)) goto have;\n  if (n == 0 || n->op != IL_ASSIGN && !(old_setting(\"GEN_OLD_RANK\") & 512) || !(r = n->child) || !(r = r->next)) return 0;\n  if (r->op == IL_ASSIGN && old_setting(\"GEN_OLD_VALUE\") & 16) return 0;\n have:\n  k = r->desc->value.type & 0x1f;\n  return k != 1 && k != 7 && k != 0xd && k ? ea_register_mask(&r->desc->value) & 0xe : 0;\n}\n// entry: "),
     ('shcgen','assign_template_slot_registers',"            (*(unsigned short *)((char *)&local_2c + 0)) =\n                 choose_general_register(","            old_avoid = old_setting(\"GEN_OLD_RANK\") & 768 ? old_source(node) : 0;\n            (*(unsigned short *)((char *)&local_2c + 0)) =\n                 choose_general_register("),
+    # 1024: nor does what is multiplied by a number that isn't a power of two: `mov.l @(16,r14),r2 / mov.l @(24,r2),r3 / mov r3,r2 / shll r3 / add r2,r3`
+    ('shcgen','assign_template_slot_registers',"      if ((uVar2 & 0x2000) != 0) {\n","      if ((uVar2 & 0x2000) != 0 && !(old_setting(\"GEN_OLD_RANK\") & 1024 && node->op == IL_MUL && iVar7 == 0 && left_opnd && right_opnd && right_opnd->op == IL_CONST && (right_opnd->val & right_opnd->val - 1) && ((left_opnd->desc->value.type & 0x1f) == 2 || (left_opnd->desc->value.type & 0x1f) == 8))) {\n"),
     ('shcgen','assign_template_slot_registers',"            if (gen_last_idx_keep(node,","            old_avoid = 0;\n            if (gen_last_idx_keep(node,"),
     ('shcasm','can_schedule_pipeline_entry_now',"""  uint uVar1;
   
@@ -357,6 +359,8 @@ static int always_first(bblock *b) {
   if (old_setting("GEN_OLD_PICK") & 8192 && (stmt->op == IL_A_AND || stmt->op == IL_A_XOR || stmt->op == IL_A_OR) && stmt->child->op == IL_QUALIFY && stmt->child->child->op == IL_ASTER && stmt->child->child->child->op == IL_ID && stmt->child->child->child->lreg == 0) g_last_chosen_reg = -1;
   if (old_setting("GEN_OLD_PICK") & 2048 && (stmt->op == IL_A_AND || stmt->op == IL_A_XOR || stmt->op == IL_A_OR) && stmt->child->op == IL_ASTER && (stmt->child->child->op == IL_QUALIFY || stmt->child->child->op == IL_ASTER)) g_last_chosen_reg = -1;
 """),
+    # GEN_OLD_LAST 256: `x->n++;`, `x->n -= 6;` with a char or short reached by r0: r0 counts as the register chosen last
+    ('shcgen','generate_statement_expression','  emit_node_code(stmt);\n','  if (old_setting("GEN_OLD_LAST") & 256 && (stmt->type & 0xe0) == 0 && (stmt->type & 0xf8) <= 8 && stmt->op != IL_ASSIGN && stmt->child && (stmt->child->desc->value.type & 0x1f) == 9) g_last_chosen_reg = 0;\n  emit_node_code(stmt);\n'),
     # GEN_OLD_BITS: a bit field is written by calling the library (_bfslu): 1: one in 32 bits; 2: any
     ('shcgen','select_bit_field_assign_template','LAB_00430d66:\n  if (!found) {\n','LAB_00430d66:\n  if (old_setting("GEN_OLD_BITS") & 2 || old_setting("GEN_OLD_BITS") & 1 && ((node->type & 0xf8) == 0x10 || (node->type & 0xf8) == 0x18)) found = false;\n  if (old_setting("GEN_OLD_BITS") & 4 && child->next && (child->next->op == IL_CONST || child->next->desc->opnd_class == 2) && node->desc->bit_offset % 8 + node->desc->bit_width < 9) { found = true; chosen = (tmpl_header *)&g_tmpl_aassgn016; }\n  if (!found) {\n'),
     # PEP_OLD_EXT, done once more when all of a block is there (5.0 does it before the block's last 15 records are joined to it):
@@ -877,7 +881,10 @@ extern int old_tables;
     ("shcgen", "prepare_comparison_node",
      """    reg = choose_general_register((ushort)excluded,mask,cVar2);
 """,
-     """    { char old_last = g_last_chosen_reg;
+     """    { char old_last; gen_node *step = node->child;       /* GEN_OLD_LAST 512: so it does in `if (--x->n <= 0)` */
+    while (step && step->op == IL_CAST) step = step->child;
+    if (old_setting("GEN_OLD_LAST") & 512 && step && !(node->child->next && node->child->next->op == IL_CONST && node->child->next->val != 0) && (step->type & 0xe0) == 0 && (step->type & 0xf8) <= 8 && (step->op >= IL_PRI && step->op <= IL_POD || step->op == IL_A_ADD || step->op == IL_A_SUB) && step->child && ((step->child->desc->value.type & 0x1f) == 9 || step->child->desc->mem_ea && (step->child->desc->mem_ea->type & 0x1f) == 9)) g_last_chosen_reg = 0;
+    old_last = g_last_chosen_reg;
     reg = choose_general_register((ushort)excluded,mask,cVar2);
     if (old_setting("GEN_OLD_JUMPREG") & 32) g_last_chosen_reg = old_last; }
 """),

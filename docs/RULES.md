@@ -37,7 +37,7 @@ From Sega's library:
   - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
     constants before it went
   - so is a block with `stc` or `ldc` in it, as `set_imask` makes (10 more routines, none worse)
-- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=473`, `GEN_OLD_LEFT=735`, `GEN_OLD_PICK=16031`): a tested value goes to r0; a scratch
+- **The choice of registers** (`GEN_TST_R0`, `GEN_OLD_RANK=1497`, `GEN_OLD_LEFT=735`, `GEN_OLD_PICK=16031`): a tested value goes to r0; a scratch
   register that holds a known value is as good as an empty one; the left side of `a > b`, `a + b` and `a - b` gets its register first, and a product goes to the register of its left side; `*p` of
   a pointer variable is loaded into the register that held the address; the address of a call goes to r3 each time. The registers wanted for a value take turns as the others do, whatever they still hold
   (`GEN_OLD_RANK` 16 and 64). The spare register of a jump is picked as if none had been chosen before it (`GEN_OLD_JUMPREG=24320`).
@@ -210,6 +210,15 @@ From Panzer Dragoon itself, tried on the library after that:
   (`GEN_OLD_PICK` 8, 512 and 1024): `mov.b @r7+,r3 / tst r3,r3`.
   If it is multiplied, the copy counts even when no register is free for it (4096), so `points[*p++]` starts in r2:
   `mov.w @r14+,r2 / mov r2,r3 / shll2 r2 / shll2 r3`.
+- What is read from memory and then multiplied by a constant that isn't a power of two doesn't go into the register its address was in either
+  (`GEN_OLD_RANK` 1024): `mov.l @(16,r14),r2 / mov.l @(24,r2),r3 / mov r3,r2 / shll r3 / add r2,r3`, 9 of 9 in the game. With a power of two
+  (`shll2 r2`) it does.
+- `x->n++;` or `x->n -= 6;` as a statement, with a `char` or `short` that is reached by `@(r0,rN)`: r0 counts as the register chosen last, so the
+  value goes to r3, whatever came before (`GEN_OLD_LAST` 256). It showed most at a `case` that the one before runs into, and looked like a rule
+  about labels first; as that it spoiled ten routines that were right.
+- The same holds inside a condition, `if (--x->n <= 0)` (`GEN_OLD_LAST` 512), and the register kept for the jump counts then: value in r3, the next one
+  in r2. Not when the comparison needs a register for a constant, `if (++x->n >= 16)`: there it goes on in turn (59 against 1).
+  Hitachi's library is slightly nearer with these three, with as many exact routines as before.
 - `add #-1,r2 / mov.b r1,@r2` isn't joined into `mov.b r1,@-r2`: 13 of 13 in the game (`PEP_AUTOINC` 2).
 
 These were found in the game. None makes Sega's library worse; the rules for tables and for joined blocks take it from 329 to 333 routines,
