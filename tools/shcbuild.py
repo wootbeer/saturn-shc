@@ -964,6 +964,17 @@ int __cdecl delete_branch_to_next_label(psd *label_rec)"""),
   return rec && rec->op == OP_JUMPT && comes_before(before->target, before);
 }
 static int jump_crosses_loop("""),
+    # GEN_OLD_PICK 16384: the address of a global that is added to r0, @(r0,rN), goes to the next register down from the last one; a number still to r1
+    ("shcgen", "choose_move_entry_register",
+     """              ((cVar1 == '\\0' || ((dst->base == cVar1 || (((excluded | uVar2) & 1) == 0)))))))) {
+            g_last_chosen_reg = -1;
+            reg = choose_general_register(avoid_mask,1,'\\x01');
+""",
+     """              ((cVar1 == '\\0' || ((dst->base == cVar1 || (((excluded | uVar2) & 1) == 0)))))))) {
+            if (old_setting("GEN_OLD_PICK") & 16384 && avoid_mask & 1 && src->labels) reg = choose_general_register(avoid_mask,0,'\\0');
+            else { g_last_chosen_reg = -1;
+            reg = choose_general_register(avoid_mask,1,'\\x01'); }
+"""),
     # GEN_OLD_LAST, what is still remembered of the last register chosen: 16: when r0 was wanted for a move, 128: when nothing
     # special was; 32: when a node's registers are given back; 64: r0 is never the last register
     ("shcgen", "choose_move_entry_register",
