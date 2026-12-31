@@ -72,8 +72,15 @@ From Sega's library:
 - **A loop whose rounds were counted needs no test in front** (`MDL_OLD_RUNS=1`). 5.0 forgets the count when it turns `i < 4` into a comparison of a
   pointer to a named table with the table's end, and then writes `cmp/hs / bt` before the loop. The game has that nowhere. `for (i = 0; i < 4; i++)`
   over `extern struct { void *list; } lists[4]` came right by it, and a loop that counts down keeps its jump to the test.
-- **Rounds written out**: a loop with nine statements or fewer three times if its rounds can be divided by three, else twice if they are even; with more
-  statements four times. That is 5.0's rule and the game's.
+- **Rounds written out**: a loop with nine statements or fewer three times if its rounds can be divided by three, else twice if they are even: that is
+  5.0's rule and the game's. With more statements 5.0 writes it out four times, and a second loop for the rounds that are left over. The old one does so
+  only if nothing is left over (`MDL_OLD_FOUR=1`): `break_06097DFC` of the second episode has five rounds of sixteen statements, written once.
+  The library and the main program have no case of it.
+- **An element's address in a loop** (`MDL_OLD_IV` 2048, in the profile `panzer`) is stepped by itself only if the table has a name or a fixed address, as
+  `places[i].at`. In `t->bodies[i]`, where a variable points to what holds the table, only `i * 4` is stepped, and added to the address each time. From
+  `end_060977A8`, exact by it, `set_colours_06013FD8` and `lean_rider`; `draw_0609A838` and `add_06093D5C` have the other case. For the library it makes no
+  difference in any routine that matches. Open: in `shade_corners` a routine's own array `turned[i]` is stepped, beside `s->corner[i]`, which isn't;
+  5.0 works out its offset as a char, because the array has 24 bytes, and then doesn't step it.
 - **Bit fields** (`GEN_OLD_BITS=5`): one in 32 bits is written by calling `_bfslu`, never by `or #4,r0`. Sega's libraries do that 239
   times. A constant put into one counts as a use and is kept in a register (`MDL_OLD_IMM=4`): `mov #1,r13 / ... / mov r13,r0`.
   A constant that isn't in a register goes in by its byte, with both `and` and `or` even for a single bit: `mov.b @r3,r0 / and #191,r0 /
@@ -129,7 +136,8 @@ From Sega's library:
   was in a block of its own, as a macro makes it. `for(;;)` and `while(1)` have no jump to a
   test (`MDL_OLD_ENDLESS=1`).
 - **Loops that count down** (`MDL_OLD_IV` 32, `MDL_IV_TEMP=101`, `MDL_OLD_DOWN=1`): where two arrays share the index `i << 1`, that is stepped too. With
-  `i >= 0` against a constant, and two rounds written out, the test stays at the end and a `bra` leads to it. From 15 routines of the game.
+  `i >= 0` against a constant, and two rounds written out, the test stays at the end and a `bra` leads to it. From 15 routines of the game, all with a number of rounds that is known. Where it isn't,
+  as in `for (i = p->n - 1; i >= 0; i--)`, the test is made once in front (`step_060974E2`).
 - **Which loops are turned round** (`MDL_OLD_TURN=130`, 400 for the game): the test goes to the end, and once more to the front, only in a loop of at
   most that size. The number is hardly fixed by anything: a loop of the first boss needs more than 130, the library is the same with any.
 - **A variable's address in a loop** (`MDL_OLD_ADDR=1`): in `p = &v` it is taken once, in front of the loop. Only the game's code has this, the
