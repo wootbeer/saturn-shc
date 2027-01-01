@@ -169,8 +169,14 @@ From Sega's library:
 - **Loops that count down** (`MDL_OLD_IV` 32, `MDL_IV_TEMP=101`, `MDL_OLD_DOWN=1`): where two arrays share the index `i << 1`, that is stepped too. With
   `i >= 0` against a constant, and two rounds written out, the test stays at the end and a `bra` leads to it. From 15 routines of the game, all with a number of rounds that is known. Where it isn't,
   as in `for (i = p->n - 1; i >= 0; i--)`, the test is made once in front (`step_060974E2`).
+- **A `for` of which two rounds are written out** (`MDL_OLD_DOWN=7` for the game, 1 for the library): it always keeps the jump to its test, also with a
+  number that is known, and also where the test became one of a pointer against the table's end. Where the game has no such jump, the source had
+  `do … while`; the clearest case is `set_colours_06013FD8`, which is the same again when it is written so. A loop that was turned to count down to 0
+  has none.
 - **Which loops are turned round** (`MDL_OLD_TURN=130`, 400 for the game): the test goes to the end, and once more to the front, only in a loop of at
   most that size. The number is hardly fixed by anything: a loop of the first boss needs more than 130, the library is the same with any.
+  A loop that compares two variables, a pointer with its end, isn't turned round above about 130 (`MDL_OLD_TURNS=65666`): loops of 149 and 163 show it,
+  while those counted against a number are still turned at 160 to 202.
 - **A variable's address in a loop** (`MDL_OLD_ADDR=1`): in `p = &v` it is taken once, in front of the loop. Only the game's code has this, the
   library has the opposite, so it is in the profile `panzer`.
 - **`x > -1`** becomes `x >= 0`, and that 0 is a constant like any other (`MDL_OLD_GT=1`): where a register holds 0 it is `cmp/ge r12,r3`. A written
@@ -255,7 +261,7 @@ From Sega's library:
   access uses that register too, nor if it is only free now that the last instruction has read a register, nor behind a load or a branch.
 
 - A jump to where the equal ends of two blocks were joined: if r0 has held the constant that end begins with for longer, the second load of
-  it goes, and the jump's slot stays empty (8 of `PEP_OLD_SLOT=29`).
+  it goes, and the jump's slot stays empty (8 of `PEP_OLD_SLOT=61`). Where the last of the block is `add #n,r0`, it goes into the slot of its `bra`.
   That is so for a constant from the pool. For a short one (`mov #32,r0`) the instruction before the jump goes into the slot after all (16).
 - Two passes of the peephole stage didn't exist yet: the one that puts a copy into the operation after it, and the one that loads what
   is compared into r0 (`PEP_SKIP=12`; the second makes little difference, so it is less sure).
@@ -269,8 +275,9 @@ From Panzer Dragoon itself, tried on the library after that:
 - It isn't quite the compiler of Sega's library: `*p++ = x` steps p before it stores, and `while (n--)` tests a copy (32 times in the game, the
   other form never; the library is the other way round). the profile `panzer` has this difference (`PEP_OLD_EXT=3140`, together with the last point under Extensions).
 - Two shifts don't wait for each other, though both set the T bit (`ASM_OLD_SHIFTS=1`).
-- Where the scheduler's 32 entries are full in the middle of a block (`ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`), the last instruction that sets T, and all behind it,
+- Where the scheduler's 32 entries are full in the middle of a block (`ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=27`), the last instruction that sets T, and all behind it,
   stay as they are; the rest is scheduled, counting the address 2 too high if nothing in the 32 could be moved.
+  A block that ends by itself exactly with the 32nd entry, with its `jsr` say, is not such a case: no 2 too many after it (16 of it).
 - A scratch register that holds what was just saved on the stack is not as good as an empty one (`GEN_OLD_RANK=217`). The library agrees.
 - What is read by `*p++` and stored at once goes through r1, also where `exts` or `extu` makes the next value in the old register; a load from the stack doesn't keep its register in use (`PEP_OLD_COPY=11`).
 - Signed `/ 2` is done in place, `/ 4` and up call `_divls` (`GEN_OLD_DIV=1`). A jump table's dispatch stands behind the cases (`GEN_OLD_SWITCH=3`).

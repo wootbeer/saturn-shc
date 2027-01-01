@@ -44,7 +44,8 @@ def same(x,y): return list(x)==list(y) and x.jumps==y.jumps
 
 class Code:
     """A module's code: words, where relocations are (address: name, or section and offset), and its routines."""
-    def __init__(s,b,rel,names):
+    def __init__(s,b,rel,names,own=None):
+        s.own=own or {}                 # what its other sections hold: constants, data
         s.b=bytes(b); s.rel=rel; s.w=struct.unpack('>%dH'%(len(b)//2),s.b[:len(b)//2*2]); s.names=names
         s.pool=set()                    # where literals are: a routine's can lie in the middle of a later one
         for k in range(0,len(s.w)*2,2):
@@ -170,7 +171,12 @@ def ours(src,pads):
                 q=re.match(r'(\w)\+([0-9a-f]+)$',n)
                 if q: n='_'+data.get((q[1],int(q[2],16)),'') if (q[1],int(q[2],16)) in data else n
                 rel[a]=n[1:] if n[0]=='_' else n
-        return Code(b,rel,names)
+        own={}
+        for k in 'CD':
+            if any(v[:2]==k+'+' for v in rel.values()):
+                subprocess.run(['sh-elf-objcopy','-O','binary','-j','.'+k,t+'/x.o',t+'/x.'+k],capture_output=True)
+                if os.path.exists(t+'/x.'+k): own[k]=open(t+'/x.'+k,'rb').read()
+        return Code(b,rel,names,own)
     finally: shutil.rmtree(t,ignore_errors=True)
 
 

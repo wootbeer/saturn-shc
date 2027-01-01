@@ -530,6 +530,7 @@ static int old_r0_held(code_node *list, psd *jump, psd *last) {
   if (getenv("PEP_R0_LOG")) fprintf(stderr, "joined: %x %x last %d\\n", r->ea1 ? r->ea1->type : 0, r->ea2 ? r->ea2->type : 0, last ? old_imm(last) : -9);
   if (!old_uses_r0(r->ea1) && !old_uses_r0(r->ea2) || last == (psd *)0x0) return 0;
   if (old_imm(last) != 0) {
+    if (last->op == OP_ADD && last->ea2 && (last->ea2->type & 0x1f) == 1 && last->ea2->base == 0) return 0;    /* made from another constant just now */
     if (old_setting("PEP_OLD_SLOT") & 16) for (r = last; r != (psd *)0x0; r = find_previous_psd_record(list,r)) if (old_imm(r) == 0) return r->ea1->disp != (int)(signed char)r->ea1->disp;
     return 1; }
   for (r = find_previous_psd_record(list,last); r != (psd *)0x0; r = find_previous_psd_record(list,r)) {
@@ -540,6 +541,8 @@ static int old_r0_held(code_node *list, psd *jump, psd *last) {
   return 0;
 }
 static void old_const_first(code_node *n) {"""),
+    # 32: a constant that stands last in its block is made from the one before it as well, `add #2,r0`, unless it is the same one
+    ('shcpep','rewrite_next_movi_of_register','      if ((next_movi->op == OP_MOVI) &&','      if ((next_movi->op == OP_MOVI) && !(old_setting("PEP_OLD_SLOT") & 32 && !next_movi->ea1->labels && !movi->ea1->labels && next_movi->ea1->disp != movi->ea1->disp) &&'),
     # PEP_OLD_LEAVE: freeing the stack frame uses r15 only, not all memory, so a store may go behind the rts after it
     ('shcpep','add_epilogue_register_masks','      g_branch_defs_hi = g_branch_defs_hi | g_reg_mask_table[0x7f];\n      g_branch_uses_hi = g_branch_uses_hi | g_reg_mask_table[0x7f];\n','      if (old_setting("PEP_OLD_LEAVE") == 0) {\n      g_branch_defs_hi = g_branch_defs_hi | g_reg_mask_table[0x7f];\n      g_branch_uses_hi = g_branch_uses_hi | g_reg_mask_table[0x7f]; }\n'),
     # GEN_OLD_JUMPREG: the register kept for a jump that may turn out too far for bra doesn't count as the one chosen last. 1: the jump over
@@ -580,8 +583,10 @@ static void old_const_first(code_node *n) {"""),
     ('shcmdl','optimize_function','find_dt_opt_loops(g_loop_tree);\n','if (!(old_setting("MDL_NO") & 1024)) find_dt_opt_loops(g_loop_tree);\n'),
     ('shcmdl','optimize_function','  }\n  while (eliminate_dead_stores(), g','  }\n  while ((old_setting("MDL_NO") & 2048 ? (void)(g_tree_changed = 0) : (void)eliminate_dead_stores()), g'),
     ('shcmdl','optimize_function','  count_global_expressions();\n','  if (!(old_setting("MDL_NO") & 4096)) count_global_expressions();\n'),
-    # MDL_OLD_DOWN, a loop of which two rounds are written out: 1: with i >= 0 it keeps its test at the end and a jump to it; 2: with any number
-    ('shcmdl','select_loops_to_invert',"               (expr->op == IL_CONST)) {\n","               (expr->op == IL_CONST)) {\n              if (expr->op == IL_CONST && lhs->op == IL_ID && (lp->node->flag2 & 0x4000) && (old_setting(\"MDL_OLD_DOWN\") & 2 || old_setting(\"MDL_OLD_DOWN\") & 1 && expr->parent->op == IL_GE)) return;\n"),
+    # MDL_OLD_DOWN, a loop of which two rounds are written out: 1: with i >= 0 it keeps its test at the end and a jump to it; 2: with any number; but not with one that was turned to count down to 0;
+    # 4: and with a pointer, if its rounds were counted before they were written out
+    ('shcmdl','unroll_counted_loops','  copy_loop_body_blocks(lp,copies);\n','  copy_loop_body_blocks(lp,copies);\n  lp->node->flag2 |= 0x2000;\n'),
+    ('shcmdl','select_loops_to_invert',"               (expr->op == IL_CONST)) {\n","               (expr->op == IL_CONST)) {\n              if (expr->op == IL_CONST && lhs->op == IL_ID && (lp->node->flag2 & 0x4000) && (old_setting(\"MDL_OLD_DOWN\") & 2 && expr->parent->op != IL_NE || old_setting(\"MDL_OLD_DOWN\") & 1 && expr->parent->op == IL_GE)) return;\n"),
     # MDL_OLD_GT=1: `x > -1` becomes `x >= 0`, and that 0 is a constant like any other: with a 0 in a register it's `cmp/ge`, not `cmp/pz`
     ('shcmdl','simplify_relational',"  if ((rhs->op == IL_CONST) && (((rhs->type & 0xe0) == 0 || ((rhs->type & 0xf8) == 0x40)))) {\n","""  if (old_setting("MDL_OLD_GT") && node->op == IL_GT && (node->type & 4) == 0 && rhs->op == IL_CONST && (rhs->type & 0xe4) == 0 && rhs->val == -1) {
     node->op = IL_GE; rhs->val = 0; rhs->flag2 |= 0x4000;
@@ -604,7 +609,7 @@ static void old_const_first(code_node *n) {"""),
 """),
     # MDL_OLD_TURN, the most nodes a loop may have to be turned round (its test at the end, and once more in front); 0: any
     ('shcmdl','select_loops_to_invert',"    LOOP_LOG(lp);\n",
-     """    LOOP_LOG(lp);
+     """    LOOP_LOG(lp); int nodes = 0;
     if (old_setting("MDL_OLD_TURN")) {
       il_node *root = lp->node, *at = root->child; int size = 0;
       while (at) {
@@ -614,9 +619,17 @@ static void old_const_first(code_node *n) {"""),
         if (at == root) break;
         at = at->next;
       }
+      if (getenv("PHASE_LOG")) { FILE *f = fopen(getenv("PHASE_LOG"), "a"); if (f) { fprintf(f, "loop of %d\\n", size); fclose(f); } }
       if (size > old_setting("MDL_OLD_TURN")) return;
+      nodes = size;
     }
 """),
+    # MDL_OLD_TURNS, the same for a loop with this kind of test, all 0: none: 8: a variable against something else than a variable or a number;
+    # 16: something else than a variable; 1: two variables; 2, 4: no comparison, a floating one. The most nodes, and 65536 times those kinds
+    ('shcmdl','select_loops_to_invert',"if (LOOP_SPEED(2)) {","if (LOOP_SPEED(2) && !(old_setting(\"MDL_OLD_TURNS\") >> 16 & 2 && nodes > (old_setting(\"MDL_OLD_TURNS\") & 65535))) {"),
+    ('shcmdl','select_loops_to_invert',"if (LOOP_SPEED(8)) {","if (LOOP_SPEED(8) && !(old_setting(\"MDL_OLD_TURNS\") >> 16 & 8 && nodes > (old_setting(\"MDL_OLD_TURNS\") & 65535))) {"),
+    ('shcmdl','select_loops_to_invert',"if (LOOP_SPEED(16)) {","if (LOOP_SPEED(16) && !(old_setting(\"MDL_OLD_TURNS\") >> 16 & 16 && nodes > (old_setting(\"MDL_OLD_TURNS\") & 65535))) {"),
+    ('shcmdl','select_loops_to_invert',"              LOOP_INVERT(lp);\n              return;\n            }\n            if (LOOP","              if (expr->op == IL_ID && lhs->op == IL_ID && old_setting(\"MDL_OLD_TURNS\") >> 16 & 1 && nodes > (old_setting(\"MDL_OLD_TURNS\") & 65535)) return;\n              LOOP_INVERT(lp);\n              return;\n            }\n            if (LOOP"),
     # MDL_OLD_ADDR: a variable's address doesn't change in a loop, though the variable does: it's taken once, in front of the loop.
     # 1: where it is given to a variable; 2: where it is part of an expression; 4: as an argument
     ('shcmdl','hoist_invariants_in_tree',"  switch(node->op) {\n",
@@ -879,6 +892,7 @@ static int old_takes_place(il_node *n) {
       }
     }
     if (((lp->repet != 0) || ((lp->flag & 0x8000) != 0)) && ((lp->flag & 0x1000) == 0)) {"""),
+    ('shcmdl','convert_for_loops_to_do','((lp->flag & 0x1000) == 0)) {','((lp->flag & 0x1000) == 0) && !(old_setting("MDL_OLD_DOWN") & 4 && lp->repet == 0 && lp->node->flag2 & 0x2000 && lp->node->op != IL_DO)) {'),
     # GEN_OLD_MUL=1: x * (2^l + 2^h) is (x << l) + (x << h), not (x + (x << (h - l))) << l
     ("shcgen", "expand_multiply_by_constant",
      """  cost = 1;
@@ -1369,6 +1383,7 @@ uint __cdecl decide_literal_pool_placement(psd *rec,FILE *lit_out)
         g_pipeline_window[k].flags |= 0x4000;
       }
     }
+    else if (old_setting("ASM_OLD_FULL") & 16) full = 0;     /* 16: the block ends there by itself */
   }
 """),
 ]

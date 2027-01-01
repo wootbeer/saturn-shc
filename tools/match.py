@@ -99,13 +99,19 @@ OFF=set()          # routines that agree only when the scheduler takes them to b
 GIVEN=set()     # what the command line sets
 def match(path,game,folder,env,opts=None,default=('-speed',)):
     """{name: (likeness, instructions, same code, same bytes, ours, the game's, address)}, or what the compiler says. After prepare()"""
-    name=os.path.splitext(os.path.basename(path))[0].lower(); text=open(path,encoding='latin1').read(); where=game.where
+    name=os.path.splitext(os.path.basename(path))[0].lower(); text=open(path,encoding='latin1').read(); where=game.where; placed={}
     if opts is None: q=re.search(r'shc: (.*?)(?:\*/|\n)',text); opts=q[1].split() if q else list(default)
     q=re.search(r'compiler: (.*?)(?:\*/|\n)',text)      # NAME=VALUE...: what is different for this file. The command line goes first
     if q: env=dict(env,**{k:v for k,v in (x.split('=') for x in q[1].split()) if k not in GIVEN})
     opts=['-cpu=sh2','-optimize=1']+list(opts)+['-define=_SH']; at={}
     def look(o,n,a,z,g):
-        x,b=ours(o,n,a,z,where,0); y=game.theirs(g)
+        y=game.theirs(g); x,b=ours(o,n,a,z,lambda q: placed.get(q) or where(q),0)
+        for k,own in o.own.items():     # a file's own constants, such as a local array's first values: where the game has the same ones
+            if k in placed or not own or not any(own): continue
+            for p,q in zip(x,y) if len(x)==len(y) else ():
+                p=re.search('=([0-9a-f]{8})',p); q=re.search('=([0-9a-f]{8})',q)
+                if p and q and int(p[1],16)<len(own) and game.base<=int(q[1],16)-int(p[1],16)<game.base+len(game.data)-len(own)+1 and \
+                   game.bytes(int(q[1],16)-int(p[1],16),len(own)).rstrip(b'\0')==own.rstrip(b'\0'): placed[k]=int(q[1],16)-int(p[1],16); return look(o,n,a,z,g)
         return 1.0 if x==y else F.like(x,y),len(y),same(x,y),same(x,y) and b.rstrip(b'\0\t')==game.bytes(g,len(b)).rstrip(b'\0\t'),x,y,g
     for turn in range(8):
         s=F.compile_(folder,name,env,opts,at); o=F.ours(s,at)

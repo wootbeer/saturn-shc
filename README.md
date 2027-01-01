@@ -64,6 +64,7 @@ Compare your C with a game. The file of names has lines such as `060077BE do_cop
 python3 tools/match.py copy.c 1ST_READ.PRG 06004000 symbols.txt +speed +inline=12
 ```
 Each routine gets a likeness, and `code` or `bytes` if it is the same. Add a routine's name to see it side by side with the game's.
+Constants that a file has for itself, such as the first values of a table inside a routine, are compared with the game's as well.
 
 ### A new game
 1. Take a few small routines that call little and have a loop or an `if`. Write the C, compare.
