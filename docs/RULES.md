@@ -74,7 +74,8 @@ From Sega's library:
   (`GEN_OLD_R0=103`), and a value isn't made in r0 because it will be stored there: `or r3,r2 / extu.w r2,r2 / mov r2,r0 / mov.w r0,@(2,r14)`.
 - **Extensions** (`GEN_OLD_EXT=7`): chars and shorts are extended before they are compared or tested, and so is an int put into one, before
   it is stored. 5.0 leaves out all of these. One is dropped after all: that of r0 when r0 gets a constant next (`PEP_OLD_EXT=64`).
-  And that of any other register if it gets a local variable next, or a constant below 0 (`PEP_OLD_EXT=3072`; the library has no case).
+  And that of any other register if it gets a local variable next, or, where a char was stored, a constant below -128 (`PEP_OLD_EXT=19456`; the library
+  has no case): `mov.b r5,@(r0,r4) / mov.w =f600,r3`, but `exts.b r9,r3 / mov.b r3,@(r0,r14) / mov #-78,r3` and `exts.w r5,r2 / mov.w r2,@(r0,r14) / mov.w =ce00,r2`.
   Not every constant counts: with one that r0 gets from the pool (`mov.w =0080,r0`, 4096), or with an address or a constant of 32 bits that another
   register gets (8192), the extension stays. `exts.w r13,r2 / .. / mov.w r2,@(r0,r14) / mov.l =FFEBB000,r2` has it, before `mov.w =F600,r3` it is
   gone. Found in four routines of the fourth episode; the library has no case.
@@ -304,7 +305,7 @@ From Sega's library:
 From Panzer Dragoon itself, tried on the library after that:
 - It was called with `-speed` and a limit for inlining of 12 to 16 (`-inline=12` here; 5.0's own is 20).
 - It isn't quite the compiler of Sega's library: `*p++ = x` steps p before it stores, and `while (n--)` tests a copy (32 times in the game, the
-  other form never; the library is the other way round). the profile `panzer` has this difference (`PEP_OLD_EXT=15428`, together with the last point under Extensions).
+  other form never; the library is the other way round). the profile `panzer` has this difference (`PEP_OLD_EXT=31812`, together with the last point under Extensions).
 - Two shifts don't wait for each other, though both set the T bit (`ASM_OLD_SHIFTS=1`).
 - Where the scheduler's 32 entries are full in the middle of a block (`ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=27`), the last instruction that sets T, and all behind it,
   stay as they are; the rest is scheduled, counting the address 2 too high if nothing in the 32 could be moved.
