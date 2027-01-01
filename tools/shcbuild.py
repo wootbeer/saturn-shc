@@ -637,8 +637,16 @@ static void old_const_first(code_node *n) {"""),
     # 8: with a number of rounds that 2 and 3 don't divide, 16: a loop of ten statements and more, which aren't written out
     ('shcmdl','unroll_counted_loops','    if ((trips & 1) != 0) goto LAB_00411c0e;','    if ((trips & 1) != 0) { if (old_setting("MDL_OLD_DOWN") & 8) lp->node->flag2 |= 0x1000; goto LAB_00411c0e; }'),
     ('shcmdl','unroll_counted_loops','  if (9 < nstmts) {\n','  if (9 < nstmts) {\n    if (old_setting("MDL_OLD_DOWN") & 16) lp->node->flag2 |= 0x1000;\n'),
+    # 32: one whose body has branches, which isn't written out either, unless it holds another loop or its counter is a short; 64: one with a switch in it, whose rounds aren't counted
+    ('shcmdl','unroll_counted_loops','  flags = lp->flag;\n','  flags = lp->flag;\n  if (lp->start->bn_next != lp->exit && lp->repet != 0 && !(lp->child && lp->child->node->op != IL_DO) && lp->node->op == IL_FOR && lp->node->child->next->next->next->child &&\n      lp->node->child->next->next->next->child->op == IL_ID && old_setting("MDL_OLD_DOWN") & 32) lp->node->flag2 |= 0x1000;\n'),
     ('shcmdl','unroll_counted_loops','  copy_loop_body_blocks(lp,copies);\n','  copy_loop_body_blocks(lp,copies);\n  lp->node->flag2 |= 0x2000;\n'),
     ('shcmdl','select_loops_to_invert',"               (expr->op == IL_CONST)) {\n","               (expr->op == IL_CONST)) {\n              if (expr->op == IL_CONST && lhs->op == IL_ID && (lp->node->flag2 & 0x4000) && (old_setting(\"MDL_OLD_DOWN\") & 2 && expr->parent->op != IL_NE || old_setting(\"MDL_OLD_DOWN\") & 1 && expr->parent->op == IL_GE)) return;\n"),
+    ('shcmdl','select_loops_to_invert','          if (((lhs->type & 0xf8) == 0x30) ||','          if (expr->op == IL_CONST && lhs->op == IL_ID && lp->flag & 0x4000 && old_setting("MDL_OLD_DOWN") & 64 && lp->node->op == IL_FOR && expr->parent->op != IL_GE) return;\n          if (((lhs->type & 0xf8) == 0x30) ||'),
+    # MDL_OLD_IV 65536: the start of a stepped address of a table, `table + 0`, keeps its 0; 131072: only where the loop's body has branches
+    ('shcmdl','reduce_induction_variable','    flag_byte = (byte *)((int)&temp_assign->flag + 1);\n','    flag_byte = (byte *)((int)&temp_assign->flag + 1);\n    if (use_size == 8 && (old_setting("MDL_OLD_IV") & 65536 || old_setting("MDL_OLD_IV") & 131072 && g_cur_loop->start->bn_next != g_cur_loop->exit && g_cur_loop->node->op == IL_FOR)) node->flag2 |= 0x1000;\n'),
+    ('shcmdl','reassociate_expression','  parent_op = expr->parent->op;\n','  parent_op = expr->parent->op;\n  if (expr->op == IL_ADD && expr->flag2 & 0x1000 && parent_op == IL_ASSIGN && old_setting("MDL_OLD_IV") & 196608 && (expr->child->op != IL_CONST || expr->child->val == 0)) return expr;\n'),
+    ('shcmdl','is_immediate_operand','  result = 0;\n  switch(op->op) {\n','  result = 0;\n  if (op->op == IL_ADD && op->flag2 & 0x1000 && value == 0 && op->parent && op->parent->op == IL_ASSIGN && old_setting("MDL_OLD_IV") & 196608) return 0;\n  switch(op->op) {\n'),
+    ('shcmdl','simplify_add','  is_const = is_const_value(node->child,0,node->type);\n','  if (node->flag2 & 0x1000 && node->parent && node->parent->op == IL_ASSIGN && old_setting("MDL_OLD_IV") & 196608) return node;\n  is_const = is_const_value(node->child,0,node->type);\n'),
     # MDL_OLD_GT=1: `x > -1` becomes `x >= 0`, and that 0 is a constant like any other: with a 0 in a register it's `cmp/ge`, not `cmp/pz`
     ('shcmdl','simplify_relational',"  if ((rhs->op == IL_CONST) && (((rhs->type & 0xe0) == 0 || ((rhs->type & 0xf8) == 0x40)))) {\n","""  if (old_setting("MDL_OLD_GT") && node->op == IL_GT && (node->type & 4) == 0 && rhs->op == IL_CONST && (rhs->type & 0xe4) == 0 && rhs->val == -1) {
     node->op = IL_GE; rhs->val = 0; rhs->flag2 |= 0x4000;
@@ -1408,8 +1416,10 @@ LAB_0040dfd7:
     if (old_setting("PEP_OLD_COUNT") & 1 && op == OP_MOV_LOC && rec->sptravel && (unsigned)rec->ea1 > 0xffff && (rec->ea1->type & 0x1f) == 1 && rec->ea1->base < 4)
       local_4 += 2;     /* a scratch register kept on the stack while something is pushed: 10 */
     if (old_setting("PEP_OLD_POOL") & 8192) {     /* `movt / add #-1 / neg` counts 2 in all */
-      static int seen;
-      if (op == OP_MOVT) seen = 1;
+      static int seen, called;
+      if (op == OP_CALL) called = 1;
+      if (op == OP_ENTER || op == OP_JUMP || op == OP_JUMPT || op == OP_JUMPF || op == OP_LABEL || op == OP_CLABEL) called = 0;
+      if (op == OP_MOVT) seen = !(called && old_setting("PEP_OLD_COUNT") & 2);     /* not behind a call, with nothing that is jumped to between them */
       else if (seen == 1 && op == OP_ADD && (rec->ea1->type & 0x1f) == 7 && rec->ea1->disp == -1) seen = 2;
       else { if (seen == 2 && op == OP_NEG) local_4 = -2; seen = 0; }
     }
