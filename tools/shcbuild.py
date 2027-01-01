@@ -506,7 +506,7 @@ static int old_apart(lreg *b, dutbl *def) {     /* b = a, and a what a pointer g
   return from == to;
 }
 // entry: """),
-    ('shcpep','optimize_current_node_list','    PEPPOST(5, optimize_flow_graph());\n','    PEPPOST(5, optimize_flow_graph());\n    if (old_setting("PEP_OLD_MERGE") & 2) delete_dead_labels_from_node_list();\n    if (old_setting("PEP_OLD_JUMP") & 256) { extern int old_last_branches; symbol *y;\n      old_last_branches = 1;\n      for (pcVar1 = g_current_node_list; pcVar1 != (code_node *)0x0; pcVar1 = pcVar1->next_block) if (pcVar1->labno) {\n        for (y = g_symbol_hash[pcVar1->labno % 0x3fd]; y && y->number != pcVar1->labno; y = y->hash_next);\n        if (y && y->label_psd && y->label_psd->op == OP_LABEL) delete_branch_to_next_label(y->label_psd); }\n      old_last_branches = 0; }\n    if (old_setting("PEP_OLD_MERGE") & 1) merge_fallthrough_blocks_and_drop_unused_labels();\n'),
+    ('shcpep','optimize_current_node_list','    PEPPOST(5, optimize_flow_graph());\n','    PEPPOST(5, optimize_flow_graph());\n    if (old_setting("PEP_OLD_MERGE") & 2) delete_dead_labels_from_node_list();\n    if (old_setting("PEP_OLD_JUMP") & 256) { extern int old_last_branches; symbol *y;\n      old_last_branches = 1;\n      for (pcVar1 = g_current_node_list; pcVar1 != (code_node *)0x0; pcVar1 = pcVar1->next_block) if (pcVar1->labno) {\n        for (y = g_symbol_hash[pcVar1->labno % 0x3fd]; y && y->number != pcVar1->labno; y = y->hash_next);\n        if (y && y->label_psd && y->label_psd->op == OP_LABEL) delete_branch_to_next_label(y->label_psd); }\n      old_last_branches = 0; }\n    if (old_setting("PEP_OLD_JUMP") & 2048) { extern void old_idle_cases(void); old_idle_cases(); }\n    if (old_setting("PEP_OLD_MERGE") & 1) merge_fallthrough_blocks_and_drop_unused_labels();\n'),
     # PEP_OLD_SLOT 8: a jump to where the equal ends of two blocks were joined, and that begins with @(r0,rN): if r0 has held its constant for
     # longer, the second load of it goes, and the slot stays empty; 16: only if it is a constant from the pool, else what is before it goes there
     ('shcpep','fill_branch_delay_slots',"""        slot_rec = find_previous_slot_candidate(list,slot_rec);
@@ -639,10 +639,42 @@ static void old_const_first(code_node *n) {"""),
     # 4: i * 4 (an array's index) isn't stepped, i << 2 is. 8: only in a loop whose number of rounds is known. 16: no address is stepped.
     # 32: i * size that two uses share is stepped after all, if the loop counts down. 64: 4 is only for a size that is a power of two. 128: 4 isn't for loops that count down
     ('shcmdl','scan_derived_induction_expr',"  operand = node->child->next;\n  if ((operand->op == IL_CONST)",
-     "  if ((old_setting(\"MDL_OLD_IV\") & 4) && !(old_setting(\"MDL_OLD_IV\") & 512 && g_iv_cur_block != g_cur_loop->start && !g_cur_loop->child && !(g_cur_loop->flag & 0x10)) && !((old_setting(\"MDL_OLD_IV\") & 64 && node->op == IL_MUL && node->child->next->op == IL_CONST && (node->child->next->val & node->child->next->val - 1) || old_setting(\"MDL_OLD_IV\") & 128 && g_cur_loop->lstep < 0)) && !((old_setting(\"MDL_OLD_IV\") & 32) && g_cur_loop->lstep < 0 && node->parent && node->parent->op == IL_ASSIGN && node->parent->child != node)) return;\n  operand = node->child->next;\n  if ((operand->op == IL_CONST)"),
-    ('shcmdl','scan_derived_induction_expr',"  first_ivno = operand->ivno;\n","  if (old_setting(\"MDL_OLD_IV\") & 16 && ty >= 0x40) return;\n  if (old_setting(\"MDL_OLD_IV\") & 1024 && ty >= 0x40 && (old_reads_memory(operand) || old_reads_memory(operand->next))) return;\n  if (old_setting(\"MDL_OLD_IV\") & 2048 && ty >= 0x40 && !(old_setting(\"MDL_OLD_IV\") & 4096 && (operand->ivno ? operand->next : operand)->op == IL_ID) && old_in_variable(operand->ivno ? operand->next : operand)) return;\n  first_ivno = operand->ivno;\n"),
+     "  if ((old_setting(\"MDL_OLD_IV\") & 4) && !(old_setting(\"MDL_OLD_IV\") & 32768 && old_signed(node)) && !(old_setting(\"MDL_OLD_IV\") & 512 && g_iv_cur_block != g_cur_loop->start && !g_cur_loop->child && !(g_cur_loop->flag & 0x10)) && !((old_setting(\"MDL_OLD_IV\") & 64 && node->op == IL_MUL && node->child->next->op == IL_CONST && (node->child->next->val & node->child->next->val - 1) || old_setting(\"MDL_OLD_IV\") & 128 && g_cur_loop->lstep < 0)) && !((old_setting(\"MDL_OLD_IV\") & 32) && g_cur_loop->lstep < 0 && node->parent && node->parent->op == IL_ASSIGN && node->parent->child != node)) return;\n  operand = node->child->next;\n  if ((operand->op == IL_CONST)"),
+    ('shcmdl','scan_derived_induction_expr',"  first_ivno = operand->ivno;\n","  if (old_setting(\"MDL_OLD_IV\") & 16 && ty >= 0x40) return;\n  if (old_setting(\"MDL_OLD_IV\") & 1024 && ty >= 0x40 && (old_reads_memory(operand) || old_reads_memory(operand->next))) return;\n  if (old_setting(\"MDL_OLD_IV\") & 2048 && (ty >= 0x40 || old_setting(\"MDL_OLD_IV\") & 8192 && old_was_address(operand->ivno ? operand->next : operand)) && !(old_setting(\"MDL_OLD_IV\") & 4096 && (operand->ivno ? operand->next : operand)->op == IL_ID) && old_in_variable(operand->ivno ? operand->next : operand)) return;\n  first_ivno = operand->ivno;\n"),
+    # MDL_OLD_INDEX=1: a small table's offset is made a char or a short only after the loops' values that are stepped were found, which need it whole, but not in a loop that counts down
+    ('shcmdl','optimize_array_index','// entry: ',"""int old_index_n;
+il_node *old_index_at[400];
+uchar old_index_to[400];
+/* whole: the offsets that were made narrow are long again; else back to what they were */
+void old_index_set(il_node *n, int whole) {
+  il_node *c; uchar from, to; int i;
+  for (c = n->child; c; c = c->next) old_index_set(c, whole);
+  if (n->op != IL_MUL || n->child->next->op != IL_CONST || n->child->op != IL_CAST) return;
+  if (whole) {
+    if ((n->type & 0xfc) > 0xc || old_index_n == 400) return;
+    i = old_index_n++; old_index_at[i] = n; old_index_to[i] = n->type;
+  } else for (i = 0; i < old_index_n && old_index_at[i] != n; i++) ;
+  if (i == old_index_n) return;
+  from = whole ? old_index_to[i] : 0x1c; to = whole ? 0x1c : old_index_to[i];
+  if ((n->type & 0xfc) != (from & 0xfc) || (n->child->type & 0xfc) != (from & 0xfc)) return;
+  n->type = n->child->type = n->child->next->type = to;
+  convert_constant(to, from, (uint *)&n->child->next->val, (uint *)&n->child->next->val);
+}
+// entry: """),
+    ('shcmdl','optimize_function','// entry: ',"""extern int old_index_n;
+void old_index_set(il_node *n, int whole);
+static void old_index_all(int whole) {
+  bblock *b; node_list *l;
+  for (b = g_f_chain->f_next; b; b = b->f_next) if (!whole || b->lptbl && b->lptbl->lstep >= 0) for (l = b->ilnode; l; l = l->next) old_index_set(l->node, whole);
+}
+// entry: """),
+    ('shcmdl','optimize_function','  mdl_gcse_unrolled = 0;\n','  mdl_gcse_unrolled = 0;\n  old_index_n = 0;\n'),
+    ('shcmdl','optimize_function','    if (!(old_setting("MDL_NO") & 16)) optimize_loop_induction(g_loop_tree);\n','    if (old_setting("MDL_OLD_INDEX")) old_index_all(1);\n    if (!(old_setting("MDL_NO") & 16)) optimize_loop_induction(g_loop_tree);\n    if (old_setting("MDL_OLD_INDEX")) old_index_all(0);\n'),
+    # 8192: 2048 is for a table that a pointer in memory leads to as well, which is added as a number. 16384: the loop's test stays one of the counter,
+    # unless an address can take its place. 32768: 4 is only for a counter without a sign
+    ('shcmdl','reduce_induction_variable','IV_TEST_USE(use_size, test_size)','IV_TEST_USE(use_size, test_size) && !(old_setting("MDL_OLD_IV") & 16384 && use_size != 8)'),
     # 1024: an address isn't stepped if its start is read from memory. 512: 4 is only for the first block of a loop
-    ('shcmdl','scan_derived_induction_expr','// entry: ','int old_reads_memory(il_node *n);\n/* an address that starts from what a variable of the routine holds */\nstatic int old_in_variable(il_node *n) { il_node *c; if (n->op == IL_ID && (n->symx < 0 || (g_symtab[n->symx].sclass > 4 && g_symtab[n->symx].sclass < 9))) return 1; for (c = n->child; c; c = c->next) if (old_in_variable(c)) return 1; return 0; }\n// entry: '),
+    ('shcmdl','scan_derived_induction_expr','// entry: ','int old_reads_memory(il_node *n);\n/* is what is multiplied a variable with a sign? */\nstatic int old_signed(il_node *n) { n = n->child; return n->op == IL_CAST && (n->child->type & 4) == 0; }\n/* a pointer kept in memory, which is added as a number */\nstatic int old_was_address(il_node *n) { return (n->op == IL_ASTER || n->op == IL_QUALIFY) && (n->type & 0xe0) >= 0x40; }\n/* an address that starts from what a variable of the routine holds */\nstatic int old_in_variable(il_node *n) { il_node *c; if (n->op == IL_ID && (n->symx < 0 || (g_symtab[n->symx].sclass > 4 && g_symtab[n->symx].sclass < 9))) return 1; for (c = n->child; c; c = c->next) if (old_in_variable(c)) return 1; return 0; }\n// entry: '),
     ('shcmdl','optimize_loop_induction','// entry: ','static int old_has_star(il_node *n) { il_node *c; if (n->op == IL_ASTER) return 1; for (c = n->child; c; c = c->next) if (old_has_star(c)) return 1; return 0; }\n/* x->p is read for x->p->table, nothing is for x->table */\nint old_reads_memory(il_node *n) { il_node *c; if (n->op == IL_ASTER && ((n->type & 0xe0) != 0x60 || old_has_star(n->child))) return 1; for (c = n->child; c; c = c->next) if (old_reads_memory(c)) return 1; return 0; }\n// entry: '),
     ('shcmdl','optimize_loop_induction',"  g_cur_loop = lp;\n","  if (old_setting(\"MDL_OLD_IV\") & 8 && lp->repet <= 0) return;\n  g_cur_loop = lp;\n"),
     # MDL_OLD_ONCE: 1: nothing is taken out of a loop that runs once, `do { } while (0)`
@@ -942,6 +974,36 @@ static void drop_empty_case(short number) {
   release_label_refs_of_record(p, 2);
   delete_psd_record(p);
   b->target_labno = 0;
+}
+/* 2048: where several cases have nothing but the same jump, their comparisons go where it goes, and a last one followed by that jump is dropped */
+static psd *old_lone_jump(code_node *b) {
+  psd *j, *q;
+  if (!block_has_code_records(b) || !(j = find_block_final_record(b)) || j->op != OP_JUMP || !j->ea1 || !j->ea1->labels) return 0;
+  for (q = b->psd; q && (q->op == OP_DUMMY || q->op == OP_LINE || q->op == OP_CLABEL || q->op == OP_SWBGN || q->op == OP_SWEND); q = find_next_psd_record(b, q));
+  return q == j ? j : 0;
+}
+void old_idle_cases(void) {
+  code_node *b, *n, *c; psd *p, *j; short to; int k;
+  for (c = g_current_node_list; c; c = c->next_block) {
+    if (!c->labno || !(j = old_lone_jump(c))) continue;
+    to = j->ea1->labels->labno1;
+    for (k = 0, n = g_current_node_list; n; n = n->next_block) if (n->labno && (j = old_lone_jump(n)) && j->ea1->labels->labno1 == to) k++;
+    if (k < 2) continue;
+    for (n = g_current_node_list; n; n = n->next_block) {
+      if (!n->labno || n->labno == to || !(j = old_lone_jump(n)) || j->ea1->labels->labno1 != to) continue;
+      for (b = n; b; b = b->next_block) {
+        if (!block_has_code_records(b) || !(p = find_block_final_record(b)) || p->op != OP_JUMPT || !p->ea1 || !p->ea1->labels || p->ea1->labels->labno1 != n->labno) continue;
+        release_label_refs_of_record(p, 2); p->ea1->labels->labno1 = to; b->target_labno = to; increment_label_ref_count(to);
+      }
+      drop_empty_case(n->labno);
+    }
+    for (b = c; b; b = b->next_block) {
+      if (!block_has_code_records(b) || !(p = find_block_final_record(b)) || p->op != OP_JUMPT || !p->ea1 || !p->ea1->labels || p->ea1->labels->labno1 != to) continue;
+      for (n = b->next_block; n && !block_has_code_records(n) && !n->labno; n = n->next_block);
+      if (!n || n->labno || !(j = old_lone_jump(n)) || j->ea1->labels->labno1 != to) continue;
+      release_label_refs_of_record(p, 2); delete_psd_record(p); b->target_labno = 0;
+    }
+  }
 }
 int __cdecl delete_branch_to_next_label(psd *label_rec)"""),
     ("shcpep", "delete_branch_to_next_label", "      if (*(short *)&label_rec->ea1 == dest_labno && !(op == OP_JUMP &&",

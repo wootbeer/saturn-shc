@@ -50,7 +50,7 @@ From Sega's library:
   (`GEN_OLD_TABLE` 4).
   Open: after `round - n` in the arguments of one call the game avoids that register too, but after 73 other subtractions it doesn't.
 - **Copying a struct** calls `_quick_mvn` or `_slow_mvn`, whatever its length. There is no `_quick_odd_mvn` or `_quick_evn_mvn` yet (`GEN_OLD_COPY=3`).
-- **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=1957`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
+- **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=4005`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
   that return. A branch that leaves a loop through its `break` isn't shortened, nor one to a written `break` at the end of a `switch` (`PEP_OLD_THREAD=7`), and there is no jump to an empty `default`.
   In a `switch`, the last comparison's `bt` goes when its case only jumps to what follows: `case 1: break;` at the end leaves `cmp/eq #1,r0` alone (256).
   A comparison whose case only jumps (`case 1: while (x) ...`) goes straight to where that jump leads, if the case before runs into it; if nothing
@@ -60,6 +60,8 @@ From Sega's library:
   that were read before it, and then their equal ends are merged further away (1024). Not inside a `switch`, not behind `bt L / bra D / nop / L:`
   (`if (...) break;` at the end of a loop keeps both jumps), and a `bt` or `bf` only as far as it reaches, 256 bytes. The first is the game's, the second
   Sega's library, where source and output are both known; `MEM_Free` came right by it. A `default` emptied by such a merge keeps its jump.
+  Where several cases have nothing but the same jump (`case 0: break; case 6: break;`), their comparisons go straight to where it leads and the cases are gone; of
+  the last, `cmp/eq #6,r0` alone is left, in the slot of the `bra` behind it (2048). `hit_0609A3A6`, `hit_06098128` and `hit_06092A6C` came right by it. With only one such case its jump stays.
   Open: which of the two then goes on to the merged end, the last comparison's `bt` (the game) or the `bra` to the `default` (here).
 - **Bytes and words at `@(d,rN)`** can be loaded to r0 only. They are copied to another register at once, 5.0 goes on in r0
   (`GEN_OLD_R0=103`), and a value isn't made in r0 because it will be stored there: `or r3,r2 / extu.w r2,r2 / mov r2,r0 / mov.w r0,@(2,r14)`.
@@ -97,6 +99,15 @@ From Sega's library:
   5.0 works out its offset as a char, because the array has 24 bytes, and then doesn't step it.
   Where the variable points straight at the table, as `p` in `p[i][1]`, the address is stepped as well (4096): `clip_06026AA8`, .81 to .92 by it, and no
   other routine changes.
+- **A table that a pointer in memory leads to**, `t->them[i]` with `Task **them` (`MDL_OLD_IV` 8192, 16384 and 32768, in the profile `panzer`): `i * 4` is stepped, in the
+  loop's first block too, one value for each use, and each time the pointer is read again and the value added to it. The loop's test stays `i < 8`: only an
+  address that is stepped can take the counter's place, a mere offset can't. 5.0 steps the whole address, or compares the offset with 32.
+  All this is for a counter with a sign: for an `unsigned` one `i << 2` is worked out each time. `find_settings`, `choose_buttons` and
+  `clear_0609162C` count without a sign and show it, and it tells the type of a counter from the code. `wave_06093EC8` (276 instructions), `set_colours_06013FD8`,
+  `end_060967B2` and `break_060981C0` came right by it, and no routine was lost.
+- **Offsets that fit in a char** (`MDL_OLD_INDEX=1`, in the profile `panzer`): `table[i].x` of a table of less than 256 bytes is worked out as a char, with its `exts.b` or `extu.b`, in
+  the game as by 5.0, but the values that a loop steps are looked for first, as if the offset were whole. 5.0 finds only the char, and steps nothing. In a loop that counts down the
+  char is what is stepped (`add_06092C68`). `draw_06096D30` went from .84 to .99, `add_060998C8` from .60 to .91.
 - **Bit fields** (`GEN_OLD_BITS=5`): one in 32 bits is written by calling `_bfslu`, never by `or #4,r0`. Sega's libraries do that 239
   times. A constant put into one counts as a use and is kept in a register (`MDL_OLD_IMM=4`): `mov #1,r13 / ... / mov r13,r0`.
   A constant that isn't in a register goes in by its byte, with both `and` and `or` even for a single bit: `mov.b @r3,r0 / and #191,r0 /
@@ -108,8 +119,8 @@ From Sega's library:
 - Such a number (not an address) whose first use is in an inlined routine is loaded before the whole of that routine, and where one block has
   all its uses and there was a choice of ways to get there, at the entry (`MDL_OLD_START=7`). From five routines of the game; the library has no case.
   A block in braces, such as a macro's, isn't an inlined routine and doesn't count.
-- **Conversions** (`MDL_OLD_CAST=80`): an operation on chars and shorts is done in 32 bits with its `extu` and `exts`; 5.0 makes it
-  narrower. `x op= y` is made narrower by both. 16 of it is the operation below a conversion: without it `at[1] += at[3]` adds in the other
+- **Conversions** (`MDL_OLD_CAST=82`): an operation on chars and shorts is done in 32 bits with its `extu` and `exts`; 5.0 makes it
+  narrower. So is `x op= y` (2): `t->turn[0] += t->time * 5 + 51` has no `exts.w` of the sum (`go_06095DC2`). 16 of it is the operation below a conversion: without it `at[1] += at[3]` adds in the other
   order. `random_number` and `step_060974E2` are exact by it, and two more routines of the library.
 - `x &= ~0x26` with a 16-bit x is `mov #-39`, 5.0 loads H'0000FFD9 (`MDL_OLD_MASK` 1 and 2 of 15).
 - `x & 0xffff` is `and` with H'0000FFFF from the pool, also as `x &= 0xffff` (`MDL_OLD_MASK` 4 and 8); 5.0 makes it `extu.w`, and so does the arcade's.
