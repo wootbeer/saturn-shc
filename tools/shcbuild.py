@@ -96,6 +96,7 @@ OLD=[
 unsigned asm_last_set, asm_last_used, asm_before_set, asm_before_used;
 static int uses_last(int k) {       /* 1: what the last instruction set; 2: what the one before it did; 3: neither */
   unsigned regs = g_pipeline_window[k].setreg[0] | g_pipeline_window[k].refreg[0];
+  if (old_setting("ASM_OLD_RESULT") & 512 && asm_last_set && asm_last_used & g_pipeline_window[k].setreg[0] && !pipeline_entry_uses_memory_stage(k)) return 1;     /* free only now that the last one has read it */
   return asm_last_set & regs ? 1 : asm_before_set & regs ? 2 : 3;
 }
 static int comes_first(int k, int others) {      /* no constant, no r15 changed; and waiting for nothing so late, nor for a register to be read */
@@ -1354,7 +1355,8 @@ LAB_0040dfd7:
     ('shcasm','commit_scheduled_pipeline_entry',"\n\nint __cdecl commit_scheduled_pipeline_entry","\n\n#include \"ready_wave.h\"\nextern int asm_last_memory;\nextern unsigned asm_last_set, asm_last_used, asm_before_set, asm_before_used;\nint __cdecl commit_scheduled_pipeline_entry"),
     ('shcasm','commit_scheduled_pipeline_entry',"  op_code = g_pipeline_window[index].rec.op;\n","""  op_code = g_pipeline_window[index].rec.op;
   asm_last_set = OP_BEND < op_code && op_code < OP_DUMMY_1C || op_code == OP_FLABEL || op_code == OP_CLABEL || op_code == OP_DLABEL || op_code == OP_C_JMP || op_code == OP_B_ASM ||
-    op_code == OP_BT || op_code == OP_BF || op_code == OP_BT_S || op_code == OP_BF_S || op_code == OP_BRA || old_setting("ASM_OLD_RESULT") & 64 && pipeline_entry_uses_memory_stage(index) ? 0 :
+    op_code == OP_BT || op_code == OP_BF || op_code == OP_BT_S || op_code == OP_BF_S || op_code == OP_BRA || old_setting("ASM_OLD_RESULT") & 64 && pipeline_entry_uses_memory_stage(index) &&
+      !(old_setting("ASM_OLD_RESULT") & 256 && (unsigned)g_pipeline_window[index].rec.ea1 > 0xffff && (g_pipeline_window[index].rec.ea1->type & 0x1f) == 10) ? 0 :
     g_pipeline_window[index].setreg[0] & ~g_register_bit_masks[15];
   { static unsigned set, used; int on = old_setting("ASM_OLD_RESULT") & 128 && asm_last_set;
     asm_before_set = on ? set : 0; asm_before_used = on ? used : 0; asm_last_used = used = g_pipeline_window[index].refreg[0];
@@ -1403,6 +1405,8 @@ LAB_0040dfd7:
       if ((unsigned)from > 0xffff && (from->type & 0x1f) == 4 && from->base == 15) { if (old_setting("PEP_OLD_POOL") & 1024) local_4 = 4; }
       else if (old_setting("PEP_OLD_POOL") & 512 && op == OP_MOV_LOC && rec->sptravel && (unsigned)into > 0xffff && (into->type & 0x1f) == 1) local_4 = 2;
     }
+    if (old_setting("PEP_OLD_COUNT") & 1 && op == OP_MOV_LOC && rec->sptravel && (unsigned)rec->ea1 > 0xffff && (rec->ea1->type & 0x1f) == 1 && rec->ea1->base < 4)
+      local_4 += 2;     /* a scratch register kept on the stack while something is pushed: 10 */
     if (old_setting("PEP_OLD_POOL") & 8192) {     /* `movt / add #-1 / neg` counts 2 in all */
       static int seen;
       if (op == OP_MOVT) seen = 1;

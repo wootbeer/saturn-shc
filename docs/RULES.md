@@ -17,7 +17,7 @@ A rule that helps one routine and harms two is the wrong rule: the cause is else
 
 ## The rules
 From Sega's library:
-- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=27691510`, `ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`, `ASM_OLD_RESULT=227`,
+- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=27691510`, `ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`, `ASM_OLD_RESULT=995`, `ASM_MULWAIT=3`,
   `ASM_OLD_KEEP=6`). `shcfit.py order` takes the blocks that have the same instructions as
   Sega's: 1274 of 1367 are in the same order. Those looked at come to the scheduler in another order. The rules:
   - at an address divisible by 4 anything may come, at the others no access to memory; so a routine must be compared where the
@@ -34,6 +34,8 @@ From Sega's library:
   - the load of a constant right before a load through `@(r0,rn)` delays the latter only within the same round of the scheduler; if it was the
     last of its round, it doesn't (8388608 of `ASM_OLD_ISSUE`)
   - a multiplication isn't an access to memory (32768 of `ASM_OLD_ISSUE`), though 5.0 takes it for one: two routines of the game, none the other way
+  - behind a multiplication the next one, and `sts macl`, wait for one instruction and not for two; and when nothing else may come, what doesn't
+    wait for the multiplier goes first (`ASM_MULWAIT=3`). `mul.l r2,r3 / mov.l @r9,r2 / sts macl,r3`, but `mul.l r2,r7 / mov r3,r4 / sts macl,r2 / mov.l @(4,r6),r3`
   - `movt rN / add #-1,rN / neg rN,rN`, a one-bit field compared with 1, counts as two instructions for where a line begins (16777216)
   - it sees 31 instructions at once, 5.0 sees 32
   - its addresses are the real ones, with the constants in between: 289 of 294 blocks agree. So a block's order also depends on where the
@@ -260,6 +262,7 @@ From Sega's library:
   | a return before the end | 24 |
   | a constant | 4, and its own size again if it is written: 4, 6 or 8 |
   | an access to a local | 8; in the game a long read from the stack is 10, or 2 while something is pushed, and taking back what was pushed is 4 (`PEP_OLD_POOL=16135`: 4, 256, 512 and 1024 on top of 14339, in the profile `panzer`; the library is a little better with 8 everywhere) |
+  | a scratch register (r0 to r3) put into a local while something is pushed | 10 (`PEP_OLD_COUNT=1`; another register 8): the routine that starts an episode, in twelve programs of the game; the library has no case |
   | the address of a local | 2, 4 or 6: 2 more than 5.0's |
   | a call; a jump; a conditional jump | 10; 10; 14, as in 5.0 |
   | anything else | 2, as in 5.0 |
@@ -315,6 +318,11 @@ From Panzer Dragoon itself, tried on the library after that:
 - What is read by `*p++` and stored at once goes through r1, also where `exts` or `extu` makes the next value in the old register; a load from the stack doesn't keep its register in use (`PEP_OLD_COPY=27`).
 - Signed `/ 2` is done in place, `/ 4` and up call `_divls` (`GEN_OLD_DIV=1`). A constant divided by a short, put into a short,
   is a division of 16 bits: `t->turn = 2161 / t->wait;` calls `_divws` with both in registers, unextended (8; one routine of the third episode, and the fifth has eight calls that look alike); `t->a = t->b / 3;` calls `_divls`.
+  Two exceptions (256 and 512, so 995). A constant from the pool (`mov.l =x,r3`) doesn't wait as the others do: the game has `mov.l =transform,r3 / mov.l @r6,r6 / add #28,r5`.
+  And what may come only now that the last instruction has read the register it writes counts as following it at once, unless it is an access to memory.
+  The first puts the first difference in twelve programs' sweep right, the second gives `init_06090558` of the second episode its bytes; in 2,018 routines of the game
+  one that isn't right anyway gets worse, and the library stays as it is.
+
 - **`x->a += x->b` where both are too far off for a displacement** (`GEN_OLD_FAR=1`): b is loaded first, `mov.w =00D2,r0 / mov.w @(r0,r14),r2 / add #-12,r0 /
   mov.w @(r0,r14),r3 / add r2,r3 / mov.w r3,@(r0,r14)`. 5.0 has the address of a in r0 when it comes to b, and works out that of b in another register.
 - **A branch to a test that was just made goes to that test** (`PEP_NO_THREAD=32`): in `if (a <= 0 && b) x(); if (a <= 0) y();` the first test's branch
