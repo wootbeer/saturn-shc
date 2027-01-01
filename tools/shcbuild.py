@@ -377,6 +377,15 @@ static int always_first(bblock *b) {
     ('shcgen','generate_operator_by_template','    iVar5 = operand_access_needs_r0(opnd_ea,right->type);\n','    iVar5 = old_setting("GEN_OLD_R0") & 2 ? 0 : operand_access_needs_r0(opnd_ea,right->type);\n'),
     ('shcgen','generate_operator_by_template','  bVar8 = iVar5 != 0;\n','  bVar8 = iVar5 != 0 && !(old_setting("GEN_OLD_R0") & 4);\n'),
     ('shcgen','assign_condition_value_registers','      result = operand_access_needs_r0(value_ea,node->type);\n','      result = old_setting("GEN_OLD_R0") & 8 ? 0 : operand_access_needs_r0(value_ea,node->type);\n'),
+    # GEN_OLD_DIV 8: `(short)(1000 / s)` with a short s is a division of shorts (_divws); `(short)(s / 3)` isn't
+    ('shcgen','prepare_cast_node','  child_node = node->child;\n',"""  child_node = node->child;
+  if (old_setting("GEN_OLD_DIV") & 8 && (node->type & 0xfc) == 8 && child_node->op == IL_DIV && (other_operand = child_node->child)->op == IL_CONST && other_operand->val == (short)other_operand->val &&
+      other_operand->next->op == IL_CAST && (other_operand->next->child->type & 0xfc) == 8) {
+    gen_node *by = other_operand->next->child;
+    by->next = other_operand->next->next; by->parent = child_node; other_operand->next = by;
+    other_operand->type = child_node->type = 8;
+  }
+"""),
     ('shcgen','prepare_cast_node','(iVar2 = operand_access_needs_r0(operand,child_node->type), iVar2 != 0)','(iVar2 = old_setting("GEN_OLD_R0") & 16 ? 0 : operand_access_needs_r0(operand,child_node->type), iVar2 != 0)'),
     # MDL_OLD_IMM, `(x & 4) == 4`: 4 is used twice, so it goes to a register. 5.0 takes the 4 of any == for an immediate that costs nothing.
     # 1: with the same constant; 2: with any
@@ -1231,6 +1240,16 @@ static int fresh_sum(gen_node *n) {
 }
 extern int old_tables;
 """),
+    # GEN_OLD_FAR: in `a->x += a->y`, both too far off for a displacement, y may have r0 though x's address has it; so y is loaded first
+    ('shcgen','generate_operator_by_template','// entry: ',"""static int old_far(gen_node *n, gen_node *l, gen_node *r) {
+  if (!(old_setting("GEN_OLD_FAR") & 1) || n->op < IL_A_ADD || n->op > IL_A_OR || (l->desc->value.type & 0x1f) != 9 || !(l->desc->temp_regs & 1)) return 0;
+  while (r->op == IL_CAST && r->child) r = r->child;
+  return r->op == IL_QUALIFY && r->val2 > ((r->type & 0xe0) == 0 ? (r->type & 0xf8) == 8 ? 30 : (r->type & 0xf8) == 0 ? 15 : 60 : 60);
+}
+// entry: """),
+    ('shcgen','try_evaluate_right_operand_first','  if (((node->desc->flags2 & 0x40) == 0) && (node->op != IL_ARG)) {\n','  if (((node->desc->flags2 & 0x40) == 0 || old_setting("GEN_OLD_FAR") & 1 && node->op >= IL_A_ADD && node->op <= IL_A_OR && (left->desc->value.type & 0x1f) == 9 && (right->desc->value.type & 0x1f) == 1) && (node->op != IL_ARG)) {\n'),
+    ('shcgen','try_evaluate_right_operand_first','        right_regs = ea_register_mask(op);\n','        if (old_setting("GEN_OLD_FAR") & 1 && node->op >= IL_A_ADD && node->op <= IL_A_OR && (left->desc->value.type & 0x1f) == 9 && (right_desc->value.type & 0x1f) == 1) op = &right_desc->value;\n        right_regs = ea_register_mask(op);\n'),
+    ('shcgen','generate_operator_by_template','      right->desc->busy_regs = left_opnd->desc->busy_regs;\n','      right->desc->busy_regs = left_opnd->desc->busy_regs;\n      if (old_far(node,left_opnd,right)) right->desc->busy_regs &= ~1;\n'),
     ('shcgen','generate_operator_by_template',"\n  RIGHT_FIRST_DROP_PENDING();","\n  if (old_setting(\"GEN_OLD_TABLE\")) old_table(node);\n  RIGHT_FIRST_DROP_PENDING();"),
     # GEN_OLD_JUMPREG 32: nor does the one of a conditional branch
     ("shcgen", "prepare_comparison_node",
