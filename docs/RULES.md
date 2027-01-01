@@ -17,7 +17,7 @@ A rule that helps one routine and harms two is the wrong rule: the cause is else
 
 ## The rules
 From Sega's library:
-- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=27658742`, `ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`, `ASM_OLD_RESULT=3`,
+- **The scheduler** (`ASM_READY_WAVES=1`, `ASM_OLD_ISSUE=27658742`, `ASM_OLD_WINDOW=32`, `ASM_OLD_FULL=11`, `ASM_OLD_RESULT=227`,
   `ASM_OLD_KEEP=6`). `shcfit.py order` takes the blocks that have the same instructions as
   Sega's: 1274 of 1367 are in the same order. Those looked at come to the scheduler in another order. The rules:
   - at an address divisible by 4 anything may come, at the others no access to memory; so a routine must be compared where the
@@ -27,7 +27,7 @@ From Sega's library:
   - the comparison before `bt` or `bf` stays last, and so does `dt` (131072 of `ASM_OLD_ISSUE`): 17 of 17 in the game's C
   - a block that runs into a label, or ends in `jmp` or `bra`, is left as it is
     from its last comparison or shift on (`ASM_OLD_KEEP=6`); what stands before that is scheduled. Without one, all of it stays
-  - what a shift makes isn't used by the next instruction if there is another one, as with a loaded register (`ASM_OLD_RESULT=3`)
+  - what a shift makes isn't used by the next instruction if there is another one, as with a loaded register (3 of `ASM_OLD_RESULT`)
   - `add #n,r15` that frees the stack frame is taken for an access to memory (262144 of `ASM_OLD_ISSUE`)
   - a load through `@(r0,rn)` isn't taken for an access to memory, unless what went just before it was one, or a constant's load (2097152 of
     `ASM_OLD_ISSUE`): 10 places in the game, 3 the other way because of the exception, no change in the library
@@ -273,9 +273,12 @@ From Sega's library:
   code holds a 16-bit constant; else it is 5.0's 972. A 16-bit constant behind the last jump doesn't count if that jump was already past 462.
   In Panzer Dragoon it is so in `gauge.c`; `draw.c`, `collide.c` and `options.c` have 462 everywhere, and so has the library.
   Why isn't known. A source file can say it itself, in a line `compiler: PEP_OLD_POOL=1823`, which `match.py` reads.
-- **An access to memory where the address isn't a multiple of 4** (`ASM_OLD_RESULT=99`: 32 and 64 on top of 3). It has to wait there, but not if everything
+- **An access to memory where the address isn't a multiple of 4** (32 and 64 of `ASM_OLD_RESULT`, on top of 3). It has to wait there, but not if everything
   else that is ready uses the register the last instruction put its result in: `mov #0,r7 / mov.l r2,@-r15 / mov r7,r6`. Not for a constant's load, nor if the
   access uses that register too, nor if it is only free now that the last instruction has read a register, nor behind a load or a branch.
+  The same where the others wait for the last *two* instructions between them (128, so `ASM_OLD_RESULT=227`): `mov r13,r3 / mov r15,r5 / mov.w r12,@(r0,r13)
+  / add #76,r3 / add #4,r5`. What the access itself waits for, or whose reading it has to wait for, must then lie further back than those two. A call starts
+  this afresh. Found in the fourth episode's `aim_` routines; ten routines of the game and `STM_GetInfo` of Sega's library came right with it, and none was lost.
 
 - A jump to where the equal ends of two blocks were joined: if r0 has held the constant that end begins with for longer, the second load of
   it goes, and the jump's slot stays empty (8 of `PEP_OLD_SLOT=61`). Where the last of the block is `add #n,r0`, it goes into the slot of its `bra`.

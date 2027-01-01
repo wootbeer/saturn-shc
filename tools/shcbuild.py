@@ -84,6 +84,7 @@ OLD=[
     ('shcasm','can_schedule_pipeline_entry_now',"uses_memory == 0)))))) {","uses_memory == 0 && !(old & 2))))))) {"),
     # ASM_OLD_RESULT 32: where the address isn't a multiple of 4, an access to memory may come after all if everything else that is ready uses
     # what the last instruction put in a register, and the access doesn't; 64: but not behind another access to memory
+    # 128: or what the one before it did. What the access waits for must be longer ago than what each of the others does
     ('shcasm','can_schedule_pipeline_entry_now',"""    return 0;
   }
   return 1;
@@ -92,28 +93,31 @@ OLD=[
   return old_turn(index, 1);
 }"""),
     ('shcasm','can_schedule_pipeline_entry_now',"""// entry: 00416200""","""#include "ready_wave.h"
-unsigned asm_last_set, asm_last_used;
-static int uses_last(int k) {
-  return (asm_last_set & (g_pipeline_window[k].setreg[0] | g_pipeline_window[k].refreg[0])) != 0;
+unsigned asm_last_set, asm_last_used, asm_before_set, asm_before_used;
+static int uses_last(int k) {       /* 1: what the last instruction set; 2: what the one before it did; 3: neither */
+  unsigned regs = g_pipeline_window[k].setreg[0] | g_pipeline_window[k].refreg[0];
+  return asm_last_set & regs ? 1 : asm_before_set & regs ? 2 : 3;
 }
-static int comes_first(int k) {      /* no constant, no r15 changed; and not only free now that the last instruction has read a register */
+static int comes_first(int k, int others) {      /* no constant, no r15 changed; and waiting for nothing so late, nor for a register to be read */
   ea *from = g_pipeline_window[k].rec.ea1;
   return pipeline_entry_uses_memory_stage(k) && g_pipeline_window[k].rec.op != OP_ADD && !(from && ((from->type & 0x1f) == 9 || (from->type & 0x1f) == 10)) &&
-         !uses_last(k) && !(asm_last_used & g_pipeline_window[k].setreg[0]);
+         uses_last(k) > others && !(asm_last_used & g_pipeline_window[k].setreg[0]) && (others < 2 || !(asm_before_used & g_pipeline_window[k].setreg[0]));
 }
 static int old_turn(int index, int may) {
-  int k, n, waits = 0, memory = 0, old = old_setting("ASM_OLD_ISSUE");
+  int k, n, others = 0, memory = 0, old = old_setting("ASM_OLD_ISSUE");
   if (!(old_setting("ASM_OLD_RESULT") & 32) || !((g_pipeline_code_offset ^ (old & 1024 ? 2 : 0)) & 3)) return may;
   for (n = 0; n < READY_WAVE_COUNT((short)g_pipeline_window_last_index); n++)
     if (k = READY_WAVE_INDEX(n), g_pipeline_window[k].count == 0 && g_pipeline_window[k].next == -1 && g_pipeline_window[k].rec.op != OP_DUMMY_00) {
       psd_op op = g_pipeline_window[k].rec.op;
       if (OP_BEND < op && op < OP_DUMMY_1C || op == OP_FLABEL || op == OP_CLABEL || op == OP_DLABEL || op == OP_C_JMP || op == OP_B_ASM) return may;
-      if (pipeline_entry_uses_memory_stage(k)) memory |= comes_first(k);
-      else if (!uses_last(k)) return may;
-      else waits = 1;
+      if (pipeline_entry_uses_memory_stage(k)) memory = 1;
+      else if (uses_last(k) == 3) return may;
+      else if (uses_last(k) > others) others = uses_last(k);
     }
-  if (!waits || !memory) return may;
-  return comes_first(index);
+  if (!others || !memory) return may;
+  for (n = 0, memory = 0; n < READY_WAVE_COUNT((short)g_pipeline_window_last_index); n++)
+    if (k = READY_WAVE_INDEX(n), g_pipeline_window[k].count == 0 && g_pipeline_window[k].next == -1 && g_pipeline_window[k].rec.op != OP_DUMMY_00) memory |= comes_first(k, others);
+  return memory ? comes_first(index, others) : may;
 }
 // entry: 00416200"""),
     ('shcasm','compute_pipeline_operand_masks',"if ((((cur_entry->rec).ea1)->type & 0x1f) == 10) {",'if ((((cur_entry->rec).ea1)->type & 0x1f) == 10 && !(old_setting("ASM_OLD_ISSUE") & 16)) {'),
@@ -1317,12 +1321,15 @@ LAB_0040dfd7:
     # 65536: any store; 2097152: a load through @(r0,rn), unless what was taken just before it was an access or a constant's load;
     # 8388608: that constant only if its round of the scheduler goes on
     ('shcasm','pipeline_entry_uses_memory_stage',"\n\nint __cdecl pipeline_entry_uses_memory_stage","\n\nint asm_last_memory;    /* what was taken last was an access to memory, or a constant's load */\nint __cdecl pipeline_entry_uses_memory_stage"),
-    ('shcasm','commit_scheduled_pipeline_entry',"\n\nint __cdecl commit_scheduled_pipeline_entry","\n\n#include \"ready_wave.h\"\nextern int asm_last_memory;\nextern unsigned asm_last_set, asm_last_used;\nint __cdecl commit_scheduled_pipeline_entry"),
+    ('shcasm','commit_scheduled_pipeline_entry',"\n\nint __cdecl commit_scheduled_pipeline_entry","\n\n#include \"ready_wave.h\"\nextern int asm_last_memory;\nextern unsigned asm_last_set, asm_last_used, asm_before_set, asm_before_used;\nint __cdecl commit_scheduled_pipeline_entry"),
     ('shcasm','commit_scheduled_pipeline_entry',"  op_code = g_pipeline_window[index].rec.op;\n","""  op_code = g_pipeline_window[index].rec.op;
   asm_last_set = OP_BEND < op_code && op_code < OP_DUMMY_1C || op_code == OP_FLABEL || op_code == OP_CLABEL || op_code == OP_DLABEL || op_code == OP_C_JMP || op_code == OP_B_ASM ||
     op_code == OP_BT || op_code == OP_BF || op_code == OP_BT_S || op_code == OP_BF_S || op_code == OP_BRA || old_setting("ASM_OLD_RESULT") & 64 && pipeline_entry_uses_memory_stage(index) ? 0 :
     g_pipeline_window[index].setreg[0] & ~g_register_bit_masks[15];
-  asm_last_used = g_pipeline_window[index].refreg[0];
+  { static unsigned set, used; int on = old_setting("ASM_OLD_RESULT") & 128 && asm_last_set;
+    asm_before_set = on ? set : 0; asm_before_used = on ? used : 0; asm_last_used = used = g_pipeline_window[index].refreg[0];
+    set = OP_BEND < op_code && op_code < OP_DUMMY_1C || op_code == OP_FLABEL || op_code == OP_CLABEL || op_code == OP_DLABEL || op_code == OP_C_JMP || op_code == OP_B_ASM ||
+      op_code == OP_BT || op_code == OP_BF || op_code == OP_BT_S || op_code == OP_BF_S || op_code == OP_BRA || op_code == OP_JSR || op_code == OP_BSR ? 0 : g_pipeline_window[index].setreg[0] & ~g_register_bit_masks[15]; }
   { ea *q[2]; int k; q[0] = g_pipeline_window[index].rec.ea1; q[1] = g_pipeline_window[index].rec.ea2; asm_last_memory = 0;
     for (k = 0; k < 2; k++) if ((unsigned)q[k] > 0xffff) { int kind = q[k]->type & 0x1f; if (kind != 1 && kind != 5 && kind != 6 && kind != 7 && kind != 15 && kind != 16) asm_last_memory = kind == 10 ? 2 : 1; }
     if (asm_last_memory == 2 && old_setting("ASM_OLD_ISSUE") & 8388608) {
