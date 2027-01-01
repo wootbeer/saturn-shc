@@ -50,7 +50,7 @@ From Sega's library:
   (`GEN_OLD_TABLE` 4).
   Open: after `round - n` in the arguments of one call the game avoids that register too, but after 73 other subtractions it doesn't.
 - **Copying a struct** calls `_quick_mvn` or `_slow_mvn`, whatever its length. There is no `_quick_odd_mvn` or `_quick_evn_mvn` yet (`GEN_OLD_COPY=3`).
-- **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=32677`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
+- **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=65445`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
   that return. A branch that leaves a loop through its `break` isn't shortened, nor one to a written `break` at the end of a `switch` (`PEP_OLD_THREAD=7`), and there is no jump to an empty `default`.
   In a `switch`, the last comparison's `bt` goes when its case only jumps to what follows: `case 1: break;` at the end leaves `cmp/eq #1,r0` alone (256).
   A comparison whose case only jumps (`case 1: while (x) ...`) goes straight to where that jump leads, if the case before runs into it; if nothing
@@ -61,7 +61,9 @@ From Sega's library:
   (`if (...) break;` at the end of a loop keeps both jumps), and a `bt` or `bf` only as far as it reaches, 256 bytes. The first is the game's, the second
   Sega's library, where source and output are both known; `MEM_Free` came right by it. A `default` emptied by such a merge keeps its jump.
   Where several cases have nothing but the same jump (`case 0: break; case 6: break;`), their comparisons go straight to where it leads and the cases are gone; of
-  the last, `cmp/eq #6,r0` alone is left, in the slot of the `bra` behind it (2048). `hit_0609A3A6`, `hit_06098128` and `hit_06092A6C` came right by it. With only one such case its jump stays.
+  the last, `cmp/eq #6,r0` alone is left, in the slot of the `bra` behind it (2048). `hit_0609A3A6`, `hit_06098128` and `hit_06092A6C` came right by it. A single such case beside others that do something
+  goes the same way (32768): `case 0: break; case 6: x(); break;` is `cmp/eq #0,r0 / bt end / cmp/eq #6,r0 / bt x`, as in `hit_06098170`.
+  `step_sound_track` of the title and the demos and `set_06011412` came right by it. Where the switch goes through a table, the jump stays.
   With two labels in front of that jump (two `if`s that end together), only the jumps to the nearer one are sent on, those to the farther one keep
   going to the jump (4096): six `hit_` routines of the game came right by it and four others, and seven more in the library have the same bytes.
   Inside a `switch` it is done after all where the label is the end of another `switch` in it (8192).
@@ -81,8 +83,8 @@ From Sega's library:
   over `extern struct { void *list; } lists[4]` came right by it, and a loop that counts down keeps its jump to the test.
 - **Rounds written out**: a loop with nine statements or fewer three times if its rounds can be divided by three, else twice if they are even: that is
   5.0's rule and the game's. With more statements 5.0 writes it out four times, and a second loop for the rounds that are left over. The old one does so
-  only if nothing is left over (`MDL_OLD_FOUR=1`): `break_06097DFC` of the second episode has five rounds of sixteen statements, written once.
-  The library and the main program have no case of it.
+  only if nothing is left over (`MDL_OLD_FOUR` 1): `break_06097DFC` of the second episode has five rounds of sixteen statements, written once.
+  Where the number of rounds is known it is never written out four times at all (2): `show_06096848`, and eight loops of `jointed.c`. The setting is 3.
 - **`do ... while` is written out too** (`MDL_OLD_DO=1`). 5.0 has the code for it but never gets there: it looks for a loop's start value at the test, where
   a `do` shows only its step. The old one counted those rounds as well, and wrote the loop out two or three times by the rule above, not four times, and
   not if the counter is a `short`. It is how a loop without a jump to its test is told from a `for`: `i = 9; do { ... } while (--i >= 0);` is written
@@ -174,10 +176,12 @@ From Sega's library:
 - **Loops that count down** (`MDL_OLD_IV` 32, `MDL_IV_TEMP=101`, `MDL_OLD_DOWN=1`): where two arrays share the index `i << 1`, that is stepped too. With
   `i >= 0` against a constant, and two rounds written out, the test stays at the end and a `bra` leads to it. From 15 routines of the game, all with a number of rounds that is known. Where it isn't,
   as in `for (i = p->n - 1; i >= 0; i--)`, the test is made once in front (`step_060974E2`).
-- **A `for` of which two rounds are written out** (`MDL_OLD_DOWN=7` for the game, 1 for the library): it always keeps the jump to its test, also with a
+- **A `for` of which two rounds are written out** (`MDL_OLD_DOWN=31` for the game, 1 for the library): it always keeps the jump to its test, also with a
   number that is known, and also where the test became one of a pointer against the table's end. Where the game has no such jump, the source had
   `do … while`; the clearest case is `set_colours_06013FD8`, which is the same again when it is written so. A loop that was turned to count down to 0
-  has none.
+  has none. The same holds for a counted `for` that is *not* written out, be it that its rounds are odd and can't be divided by three (8: seven rounds in
+  `shoot_060A24C0`) or that it has ten statements or more (16: `break_060A1BA4`). Not for a test with `>=`, as in `for (i = 4; i >= 0; i--)`, nor where
+  the test became one of a pointer.
 - **Which loops are turned round** (`MDL_OLD_TURN=130`, 400 for the game): the test goes to the end, and once more to the front, only in a loop of at
   most that size. The number is hardly fixed by anything: a loop of the first boss needs more than 130, the library is the same with any.
   A loop that compares two variables, a pointer with its end, isn't turned round above about 130 (`MDL_OLD_TURNS=65666`): loops of 149 and 163 show it,
@@ -293,7 +297,9 @@ From Panzer Dragoon itself, tried on the library after that:
 - The jump from a `switch` to its comparisons keeps r3 free for itself, not r1 (4 of `GEN_OLD_SWITCH=23`). It shows when a variable dies there: one that
   was given a saved register moves to the lowest scratch register that is free for its whole life, so `while ((what = *p++) != 0) switch (what)` is
   `mov.l @r4+,r1 / tst r1,r1 / ... / mov r1,r0`. With the jump keeping r1, it was r2. One routine of the library is nearer to it, none further.
-- A table's address is never put into r0 to read `@(r0,index)`: it is added to the index. No case in the whole game (`GEN_OLD_INDEX=123`).
+- A table's address is never put into r0 to read `@(r0,index)`: it is added to the index. No case in the whole game (`GEN_OLD_INDEX=251`).
+  Nor where the index is kept on the stack: `mov.l @r15,r4 / mov.l =table,r3 / add r3,r4 / mov.w @r4,r4` (128). Three drawing routines of the fourth
+  episode's boss, 1636 instructions in all, became the same byte for byte by it, and `DMA_ScuStart` of Sega's library.
 - `f->at[2] = hit[2]`, with `hit` kept on the stack and the target too far off for `@(n,rN)`: the read's `add #8,r2` stays an instruction of its own
   (32 of `GEN_OLD_INDEX`). A later stage joins it to `mov.l @(8,r2),r1`, also where r2 is loaded from the stack next (`PEP_OLD_FOLD=1`; 5.0 takes
   that load for a use of r2), but not at the end of a block, and there the game has the two apart.

@@ -35,7 +35,7 @@ OLD=[
     ('shcgen','fold_address_add_sub','displacement_ok_for_dereference(node,fold_flags & 4);','displacement_ok_for_dereference(node,old_setting("GEN_OLD_INDEX") & 16 ? 0 : fold_flags & 4);'),
     ('shcgen','fold_address_add','    if (MEM_INDEX_PLAIN(node,left,right,left_class)) {','    if (left_class == 7 && right_class == 1 && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n    if (MEM_INDEX_PLAIN(node,left,right,left_class)) {'),
     ('shcgen','fold_address_add','    if (MEM_INDEX_PLAIN(node,left,right,right_class)) {','    if (right_class == 7 && left_class == 1 && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n    if (MEM_INDEX_PLAIN(node,left,right,right_class)) {'),
-    ('shcgen','fold_address_add','  STORE_INDEX_TRACE(node,left,right,left_class,right_class,','    if (pgVar9->op == IL_ASTER) {\n      int number = left_class == 3 || right_class == 3 ? (left_class == 3 ? peVar7 : peVar6)->disp : 0;\n      if ((left_class == 1 || right_class == 1) && (left_class == 7 || right_class == 7) && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n      if ((left_class == 7 || right_class == 7) && number != (short)number && (old_setting("GEN_OLD_INDEX") & (pgVar9->parent && pgVar9->parent->op == IL_ASSIGN && pgVar9->parent->child == pgVar9 ? 4 : 2))) return 0;\n\n      if (old_setting("GEN_OLD_INDEX") & 64 && pgVar9->parent && (pgVar9->parent->op == IL_ASSIGN || pgVar9->parent->op >= IL_A_ADD && pgVar9->parent->op <= IL_A_OR) && pgVar9->parent->child == pgVar9 && (left_class == 3 || right_class == 3)) {\n        gen_node *start = left_class == 3 ? right : left;\n        while (start->op == IL_ASTER && (start->type & 0xe0) == 0x80 && start->child) start = start->child;\n        if ((start->type & 0xe0) != 0x80 && (start->type & 0xe0) != 0x60 && (start->op == IL_ASTER || start->op == IL_QUALIFY || start->op == IL_ID && start->lreg == 0)) return 0;\n      }\n      if (old_setting("GEN_OLD_INDEX") & 32 && stands_for_itself(pgVar9, left_class == 3 ? right : left)) return 0;\n    }\n  STORE_INDEX_TRACE(node,left,right,left_class,right_class,'),
+    ('shcgen','fold_address_add','  STORE_INDEX_TRACE(node,left,right,left_class,right_class,','    if (pgVar9->op == IL_ASTER) {\n      int number = left_class == 3 || right_class == 3 ? (left_class == 3 ? peVar7 : peVar6)->disp : 0;\n      if ((left_class == 1 || right_class == 1) && (left_class == 7 || right_class == 7) && (old_setting("GEN_OLD_INDEX") & 1)) return 0;\n      if ((left_class == 8 || right_class == 8) && (left_class == 1 || right_class == 1 || number != (short)number) && (old_setting("GEN_OLD_INDEX") & 128)) return 0;\n      if ((left_class == 7 || right_class == 7) && number != (short)number && (old_setting("GEN_OLD_INDEX") & (pgVar9->parent && pgVar9->parent->op == IL_ASSIGN && pgVar9->parent->child == pgVar9 ? 4 : 2))) return 0;\n\n      if (old_setting("GEN_OLD_INDEX") & 64 && pgVar9->parent && (pgVar9->parent->op == IL_ASSIGN || pgVar9->parent->op >= IL_A_ADD && pgVar9->parent->op <= IL_A_OR) && pgVar9->parent->child == pgVar9 && (left_class == 3 || right_class == 3)) {\n        gen_node *start = left_class == 3 ? right : left;\n        while (start->op == IL_ASTER && (start->type & 0xe0) == 0x80 && start->child) start = start->child;\n        if ((start->type & 0xe0) != 0x80 && (start->type & 0xe0) != 0x60 && (start->op == IL_ASTER || start->op == IL_QUALIFY || start->op == IL_ID && start->lreg == 0)) return 0;\n      }\n      if (old_setting("GEN_OLD_INDEX") & 32 && stands_for_itself(pgVar9, left_class == 3 ? right : left)) return 0;\n    }\n  STORE_INDEX_TRACE(node,left,right,left_class,right_class,'),
     # GEN_OLD_RANK=1: a scratch register that still holds a known value is as good as an empty one; 2: r1 comes after r2 and r3;
     # 4: the register chosen last is as good as any; 8: so are those of the last operator
     ('shcgen','rank_register_choice',"""  if (((contents[reg_id].flags & 0x40) != 0) || (contents[reg_id].value != 0)) {
@@ -429,6 +429,8 @@ static int always_first(bblock *b) {
     ('shcmdl','weigh_common_expression_candidates','// entry: ','extern int old_group, old_fits;\n// entry: '),
     ('shcmdl','collect_register_candidate','ARGCONST_FIT(4,operand->parent,iVar1,value,0)','(old_group = 2, old_fits = ARGCONST_FIT(4,operand->parent,iVar1,value,0), old_group = 0, old_fits)'),
     # MDL_OLD_FOUR=1: a long loop is written out four times only if its rounds can be divided by four; 5.0 adds a second loop for the rest
+    # 2: nor then
+    ('shcmdl','unroll_loop_by_four','  if ((lp->repet != 0) && (','  if (!(old_setting("MDL_OLD_FOUR") & 2) && (lp->repet != 0) && ('),
     ('shcmdl','unroll_loop_by_four','            if (op != IL_NE) {','            if (op != IL_NE && !old_setting("MDL_OLD_FOUR")) {'),
     # MDL_OLD_DO=1: a `do ... while` of a known number of rounds is written out twice or three times too, not only a `for`; 5.0 can, but never gets there
     ('shcmdl','unroll_counted_loops','  if (lp->start->bn_next != lp->exit) goto LAB_00411c4f;','  if (lp->start->bn_next != lp->exit && !(old_setting("MDL_OLD_DO") && lp->start == lp->exit && lp->node->op == IL_DO)) goto LAB_00411c4f;'),
@@ -610,6 +612,9 @@ static void old_const_first(code_node *n) {"""),
     ('shcmdl','optimize_function','  count_global_expressions();\n','  if (!(old_setting("MDL_NO") & 4096)) count_global_expressions();\n'),
     # MDL_OLD_DOWN, a loop of which two rounds are written out: 1: with i >= 0 it keeps its test at the end and a jump to it; 2: with any number; but not with one that was turned to count down to 0;
     # 4: and with a pointer, if its rounds were counted before they were written out
+    # 8: with a number of rounds that 2 and 3 don't divide, 16: a loop of ten statements and more, which aren't written out
+    ('shcmdl','unroll_counted_loops','    if ((trips & 1) != 0) goto LAB_00411c0e;','    if ((trips & 1) != 0) { if (old_setting("MDL_OLD_DOWN") & 8) lp->node->flag2 |= 0x1000; goto LAB_00411c0e; }'),
+    ('shcmdl','unroll_counted_loops','  if (9 < nstmts) {\n','  if (9 < nstmts) {\n    if (old_setting("MDL_OLD_DOWN") & 16) lp->node->flag2 |= 0x1000;\n'),
     ('shcmdl','unroll_counted_loops','  copy_loop_body_blocks(lp,copies);\n','  copy_loop_body_blocks(lp,copies);\n  lp->node->flag2 |= 0x2000;\n'),
     ('shcmdl','select_loops_to_invert',"               (expr->op == IL_CONST)) {\n","               (expr->op == IL_CONST)) {\n              if (expr->op == IL_CONST && lhs->op == IL_ID && (lp->node->flag2 & 0x4000) && (old_setting(\"MDL_OLD_DOWN\") & 2 && expr->parent->op != IL_NE || old_setting(\"MDL_OLD_DOWN\") & 1 && expr->parent->op == IL_GE)) return;\n"),
     # MDL_OLD_GT=1: `x > -1` becomes `x >= 0`, and that 0 is a constant like any other: with a 0 in a register it's `cmp/ge`, not `cmp/pz`
@@ -917,7 +922,7 @@ static int old_takes_place(il_node *n) {
       }
     }
     if (((lp->repet != 0) || ((lp->flag & 0x8000) != 0)) && ((lp->flag & 0x1000) == 0)) {"""),
-    ('shcmdl','convert_for_loops_to_do','((lp->flag & 0x1000) == 0)) {','((lp->flag & 0x1000) == 0) && !(old_setting("MDL_OLD_DOWN") & 4 && lp->repet == 0 && lp->node->flag2 & 0x2000 && lp->node->op != IL_DO)) {'),
+    ('shcmdl','convert_for_loops_to_do','((lp->flag & 0x1000) == 0)) {','((lp->flag & 0x1000) == 0) && !(old_setting("MDL_OLD_DOWN") & 4 && lp->repet == 0 && lp->node->flag2 & 0x2000 && lp->node->op != IL_DO) && !(lp->node->flag2 & 0x1000 && lp->repet > 1 && lp->node->op == IL_FOR && lp->node->child->next->next->next->op != IL_GE)) {'),
     # GEN_OLD_MUL=1: x * (2^l + 2^h) is (x << l) + (x << h), not (x + (x << (h - l))) << l
     ("shcgen", "expand_multiply_by_constant",
      """  cost = 1;
@@ -1052,7 +1057,15 @@ void old_idle_cases(void) {
     if (!c->labno || !(j = old_lone_jump(c))) continue;
     to = j->ea1->labels->labno1;
     for (k = 0, n = g_current_node_list; n; n = n->next_block) if (n->labno && (j = old_lone_jump(n)) && j->ea1->labels->labno1 == to) k++;
-    if (k < 2) continue;
+    if (k < 2) {    /* one is enough where it is compared with, not where a table leads to it */
+      if (!(old_setting("PEP_OLD_JUMP") & 32768)) continue;
+      for (b = c; b; b = b->next_block) if (block_has_code_records(b) && (p = find_block_final_record(b)) && p->op == OP_JUMPT && p->ea1 && p->ea1->labels && p->ea1->labels->labno1 == c->labno) break;
+      if (!b) {    /* or where the merging of ends emptied it, and its comparisons were sent on (16384) */
+        extern short old_kept[64]; extern int old_kept_count;
+        for (k = 0; k < old_kept_count && k < 64 && old_kept[k] != c->labno; k++);
+        if (k >= old_kept_count || k >= 64) continue;
+      }
+    }
     for (n = g_current_node_list; n; n = n->next_block) {
       if (!n->labno || n->labno == to || !(j = old_lone_jump(n)) || j->ea1->labels->labno1 != to) continue;
       for (b = n; b; b = b->next_block) {
