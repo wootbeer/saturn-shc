@@ -261,6 +261,9 @@ From Sega's library:
   nor 8 for a stack read with 12 for `bt`: each makes the three exact and spoils others.
   Two more of the kind, from the second episode: `place_on_curve` and `go_on_curve` come right only with 36, exactly 24 less. Both put two of their
   parameters on the stack at the start, but to count those stores 12 less each spoils the bytes of 51 routines of the library.
+  Still open: where the constants have to go in the middle of a statement, the count from a routine's start is a little too high. In five routines of the
+  first game tried the old compiler writes them one to four instructions later, as if 2 to 8, 8 to 14 or 18 to 24 less had been counted, and no one size explains all
+  three. Behind a jump inside a routine the same count is right.
 - **Some files of a game may place them otherwise** (`PEP_OLD_POOL=1823`: 8 and 16 on top of 1799, which is 16135 without 2048, 4096 and 8192). 462 is then the limit only from a routine's start and where the
   code holds a 16-bit constant; else it is 5.0's 972. A 16-bit constant behind the last jump doesn't count if that jump was already past 462.
   In Panzer Dragoon it is so in `gauge.c`; `draw.c`, `collide.c` and `options.c` have 462 everywhere, and so has the library.
