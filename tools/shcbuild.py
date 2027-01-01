@@ -332,7 +332,7 @@ static int always_first(bblock *b) {
     ('shcmdl','choose_const_dominator',"        *(int *)((int)cdata + 0x18) = use[2];\n","        *(int *)((int)cdata + 0x18) = use[2];\n        if (old_setting(\"MDL_OLD_START\") & 2 && *(short *)reg->chain != 4 && *(short *)reg->chain != 1) *(il_node **)((int)cdata + 0x18) = old_start(dom, (il_node *)use[2]);\n"),
     # PEP_OLD_EXT, what isn't done: 1: a second extension dropped; 2: an extension before a narrow store dropped; 4: post-increments put off
     ('shcpep','delete_redundant_extensions','\n  \n  blocked = false;\n','\n  \n  if (old_setting("PEP_OLD_EXT") & 1) return 0;\n  blocked = false;\n'),
-    # PEP_OLD_COPY 8: a constant stored as a char or a short and loaded again is copied, as a long is
+    # PEP_OLD_COPY 8: a constant stored as a char or a short and loaded again is copied, as a long is. 16: but not a short that is loaded to r0
     ('shcpep','delete_store_load_pairs','// entry: 0040c370\n',"""static int stores_constant(code_node *node, psd *store) {
   psd *p, *from = 0; uchar reg = store->ea1->base;
   if (!(old_setting("PEP_OLD_COPY") & 8) || (store->flg & 3) == 3) return 0;
@@ -344,7 +344,7 @@ static int always_first(bblock *b) {
     ('shcpep','delete_store_load_pairs','(((store_rec->flg & 3U) == 2 && ','((((store_rec->flg & 3U) == 2 || store_rec->ea1 && (store_rec->ea1->type & 0x1f) == 1 && stores_constant(node,store_rec)) && '),
     ('shcpep','delete_store_load_pairs','            else {\n              uVar1 = record_changes_register(later_rec,reg);\n','            else {\n              if (old_setting("PEP_OLD_COPY") & 8 && (store_rec->flg & 3U) != 2 && op == OP_ADD && later_rec->ea1 && (later_rec->ea1->type & 0x1f) == 7 && later_rec->ea1->disp == 0 && !later_rec->ea1->labels) { delete_psd_record(later_rec); goto LAB_0040c6d6; }\n              uVar1 = record_changes_register(later_rec,reg);\n'),
     ('shcpep','delete_store_load_pairs','              new_ea = copy_ea(store_rec->ea1);\n','              later_rec->flg = later_rec->flg & ~3 | 2;\n              new_ea = copy_ea(store_rec->ea1);\n'),
-    ('shcpep','delete_store_load_pairs','((bVar3 & 3) != 2)) goto','((bVar3 & 3) != (store_rec->flg & 3U))) goto'),
+    ('shcpep','delete_store_load_pairs','((bVar3 & 3) != 2)) goto','((bVar3 & 3) != (store_rec->flg & 3U)) || (old_setting("PEP_OLD_COPY") & 16 && (bVar3 & 3) == 1 && uVar1 == 0 && reg != 0)) goto'),
     ('shcpep','delete_extensions_before_narrow_stores','\n  \n  call_mode = 0;\n','\n  \n  if (old_setting("PEP_OLD_EXT") & 2) return 0;\n  call_mode = 0;\n'),
     ('shcpep','defer_post_increments','\n  \n  do {\n','\n  \n  if (old_setting("PEP_OLD_EXT") & 4) return 0;\n  do {\n'),
     # MDL_OLD_CAST, what isn't done: 1: operations made narrower; 2: the same for x op= y; 4: bit tests on chars; 8: conversions simplified
@@ -430,7 +430,9 @@ static int always_first(bblock *b) {
     # 64: the constant of `++n > 5` is loaded for the test alone; 256, 512: but if n isn't a variable by itself, it counts as a use when the
     # registers are given out, in the weights (256) and the candidates (512); 4096, 8192: the same for a plain n, no difference seen
     # 4: a constant put into a bit field is a use like any other: |: 8, &: 16: so are those of chars and shorts
-    ('shcmdl','is_immediate_operand',"  case IL_LT:\n  case IL_LE:\n  case IL_GT:\n  case IL_GE:\n","  case IL_LT:\n  case IL_LE:\n  case IL_GT:\n  case IL_GE:\n    if (old_setting(\"MDL_OLD_IMM\") & 32 && (op->type & 4) == 0 && (int)value > 0 && (int)value < 0x80) return 1;\n    if (old_setting(\"MDL_OLD_IMM\") & 64 && (op->type & 4) == 0 && (int)value > 0 && (int)value < 0x80 && (op->child->op == IL_A_ADD && !(old_setting(\"MDL_OLD_IMM\") & old_group << 12) || op->child->op == IL_PRI && !(old_setting(\"MDL_OLD_IMM\") & old_group << 8))) return 1;\n"),
+    # MDL_OLD_SIGN: the 0 of a comparison is read from the register that the block's other 0s are in (1), and that of `> 0` and `<= 0` counts
+    # as one of them (2; 4: those of `< 0` and `>= 0` too). 8, 16: it can be the first of them
+    ('shcmdl','is_immediate_operand',"  case IL_LT:\n  case IL_LE:\n  case IL_GT:\n  case IL_GE:\n","  case IL_LT:\n  case IL_LE:\n  case IL_GT:\n  case IL_GE:\n    if (value == 0 && (op->type & 4) == 0 && old_setting(\"MDL_OLD_SIGN\") & (old_group == 0 ? 1 : op->op == IL_GT || op->op == IL_LE ? old_group == 1 ? 2 : 8 : old_group == 1 ? 4 : 16)) break;\n    if (old_setting(\"MDL_OLD_IMM\") & 32 && (op->type & 4) == 0 && (int)value > 0 && (int)value < 0x80) return 1;\n    if (old_setting(\"MDL_OLD_IMM\") & 64 && (op->type & 4) == 0 && (int)value > 0 && (int)value < 0x80 && (op->child->op == IL_A_ADD && !(old_setting(\"MDL_OLD_IMM\") & old_group << 12) || op->child->op == IL_PRI && !(old_setting(\"MDL_OLD_IMM\") & old_group << 8))) return 1;\n"),
     ('shcmdl','is_immediate_operand','// entry: ','int old_group, old_fits;\n// entry: '),
     ('shcmdl','collect_register_candidate','// entry: ','extern int old_group, old_fits;\n// entry: '),
     ('shcmdl','weigh_common_expression_candidates','// entry: ','extern int old_group, old_fits;\n// entry: '),
@@ -728,6 +730,7 @@ static void old_index_all(int whole) {
     ('shcmdl','optimize_loop_induction','// entry: ','static int old_has_star(il_node *n) { il_node *c; if (n->op == IL_ASTER) return 1; for (c = n->child; c; c = c->next) if (old_has_star(c)) return 1; return 0; }\n/* x->p is read for x->p->table, nothing is for x->table */\nint old_reads_memory(il_node *n) { il_node *c; if (n->op == IL_ASTER && ((n->type & 0xe0) != 0x60 || old_has_star(n->child))) return 1; for (c = n->child; c; c = c->next) if (old_reads_memory(c)) return 1; return 0; }\n// entry: '),
     ('shcmdl','optimize_loop_induction',"  g_cur_loop = lp;\n","  if (old_setting(\"MDL_OLD_IV\") & 8 && lp->repet <= 0) return;\n  g_cur_loop = lp;\n"),
     # MDL_OLD_ONCE: 1: nothing is taken out of a loop that runs once, `do { } while (0)`
+    # MDL_OLD_SHARED=n: a temporary that only holds another one, an address kept as a number (+16: or as a pointer), needs a weight of n to get a register that must be saved; 5.0 takes 3, Panzer Dragoon 4
     # MDL_OLD_TEMP, a temporary that holds a local array's address: 1: it stays in memory when registers are handed out, 8: and in its block; 2: the
     # sum of a number and the place where it gets its value isn't shared; 16 and more: how many more uses a register of a block takes
     ('shcmdl','common_expression_to_temp','  candidate = false;\n',"""  candidate = false;
@@ -738,7 +741,12 @@ static void old_index_all(int whole) {
 """),
     ('shcmdl','allocate_block_registers','(piVar4 = piVar4->cmnexp, piVar4 == (il_node *)0x0 || (piVar4->refcnt < 3))',"""(piVar4 = piVar4->cmnexp, piVar4 == (il_node *)0x0 || (piVar4->refcnt < 3 + (old_setting("MDL_OLD_TEMP") >> 4)) ||
               (old_setting("MDL_OLD_TEMP") & 8 && piVar4->op == IL_ASSIGN && piVar4->child->symx < 0 && ((assign_node = piVar4->child->next, assign_node = assign_node->op == IL_ADD && assign_node->child->next->op == IL_CONST ? assign_node->child : assign_node)->op == IL_ASTER && assign_node->child->op == IL_ID && ((assign_node->child->type & 0xe0) == 0x80 || assign_node->child->symx < 0) || assign_node->op == IL_ID && assign_node->symx < 0)))"""),
-    ('shcmdl','assign_physical_registers','if (((*slot)->priori < SAVED_PRIORITY_MIN()) ||','if ((old_setting("MDL_OLD_TEMP") & 1 && (*slot)->set == 1 && (id_node = *(il_node **)((int)(*slot)->chain + 0x10))->op == IL_ASSIGN && id_node->child->op == IL_ID && id_node->child->symx < 0 && (id_node = id_node->child->next, id_node = id_node->op == IL_ADD && id_node->child->next->op == IL_CONST ? id_node->child : id_node)->op == IL_ASTER && id_node->child->op == IL_ID && (id_node->child->type & 0xe0) == 0x80) || ((*slot)->priori < SAVED_PRIORITY_MIN()) ||'),
+    ('shcmdl','assign_physical_registers','// entry: ','''static int old_is_copy(il_node *n) {
+  if (n->op != IL_ASSIGN || n->child->op != IL_ID || n->child->symx >= 0) return 0;
+  n = n->child->next; return n->op == IL_ID && n->symx < 0 && ((n->type & 0xe0) == 0 || old_setting("MDL_OLD_SHARED") & 16);
+}
+// entry: '''),
+    ('shcmdl','assign_physical_registers','if (((*slot)->priori < SAVED_PRIORITY_MIN()) ||','if ((old_setting("MDL_OLD_TEMP") & 1 && (*slot)->set == 1 && (id_node = *(il_node **)((int)(*slot)->chain + 0x10))->op == IL_ASSIGN && id_node->child->op == IL_ID && id_node->child->symx < 0 && (id_node = id_node->child->next, id_node = id_node->op == IL_ADD && id_node->child->next->op == IL_CONST ? id_node->child : id_node)->op == IL_ASTER && id_node->child->op == IL_ID && (id_node->child->type & 0xe0) == 0x80) || ((*slot)->priori < SAVED_PRIORITY_MIN()) || ((*slot)->priori < (old_setting("MDL_OLD_SHARED") & 15) && (*slot)->set == 1 && old_is_copy(*(il_node **)((int)(*slot)->chain + 0x10))) ||'),
     ('shcmdl','hoist_loop_invariants',"  g_cur_loop = lp;\n","  if (old_setting(\"MDL_OLD_ONCE\") & 1 && lp->repet == 1) return;\n  g_cur_loop = lp;\n"),
     # GEN_OLD_SPLIT: what the condition left in the scratch registers isn't used again by 1: the second value of a ? b : c; 2: an else, or what follows an if
     ('shcgen','generate_conditional_node','  restore_register_contents();','  restore_register_contents(); if (old_setting("GEN_OLD_SPLIT") & 1) invalidate_register_contents(0xf000f);'),

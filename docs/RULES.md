@@ -155,6 +155,16 @@ From Sega's library:
   worked out inside that sum (2): `mov.l @(12,r15),r5 / add #12,r5` at each use. A copy of that temporary, or it plus a number, isn't given one of a
   block's left-over registers either. A pointer the routine was given isn't meant: it gets its register
   as in 5.0. From seven enemy shots of the game; Sega's libraries come closer too (.8856 to .8863).
+- **A copy of a shared address** (`MDL_OLD_SHARED=4`): in `p->place[17]->a = 7; p->place[17]->b = at; ...` the address of `place[17]` is worked out
+  once; what the later uses get is a temporary that only copies the first one. With a weight of 3 it has no saved register in the game and stays
+  in the stack frame (`mov.l r4,@r15`, later `mov.l @r15,r2`); 5.0 gives it one. With a weight of 4 both do. Only such a plain copy is
+  meant, and only of an address worked out as a number: with copies of pointers as well (+16) about ten routines are lost that were right, with all
+  temporaries more than fifty. Six routines of the third episode's boss, which differ only in a number, show it.
+- **The sign of a value, next to other zeros** (`MDL_OLD_SIGN=3`): if zeros of the same block share a register, `x >= 0`, `x < 0`, `x > 0` and `x <= 0`
+  compare with it (`cmp/ge r12,r3`), not with an immediate 0 (`cmp/pz r3`). And the 0 of `> 0` and `<= 0` counts as one of them, so that
+  a single `p->y = 0;` before `if (p->left <= 0)` is enough; that of `>= 0` and `< 0` doesn't. `== 0` is always `tst r3,r3`. What showed it: the
+  routine that fires the dragon's shot, in two episodes. It is the same but for one more `p->at[1] = 0;`, and has `cmp/ge` in that one, `cmp/pz` in
+  the other. It also gives `arcsine` and `arccosine`, which begin by setting a variable to 0 and go on with `if (x < 0)`.
 - **Not a rule, but the C**: a pointer in a saved register though no call comes while it's used (`mov.l =drawn,r13`) is a variable that's copied to another
   one, say `Drawn *e = d;` in a macro. The two are merged, and merged ones never get r4 to r7; 5.0 does the same. Giving saved registers to all
   constants of some weight instead looked right in one routine and was wrong in another.
@@ -207,7 +217,8 @@ From Sega's library:
 - `x * 10` is `(x << 1) + (x << 3)`, 5.0 has `(x + (x << 2)) << 1` (`GEN_OLD_MUL=1`).
 - **Variables in memory** are read again more often: at the last use, into another register (`GEN_OLD_RELOAD=1`), and as the value of an
   assignment to them (`GEN_OLD_VALUE=59`; but in `a = b = 1` with globals the register is used again). In `x->a = x->b = 1` with shorts
-  or chars the constant is copied to a second register, not read back (`PEP_OLD_COPY` 8). A shared value that is stored is computed in a scratch register and copied (`GEN_OLD_CHAIN=1`).
+  or chars the constant is copied to a second register, not read back (`PEP_OLD_COPY` 8), but a short that is wanted in r0, such as a divisor in `t->wait = 40; x = y / t->wait;`, is
+  read back: `mov.w @(r0,r14),r0` (16). A shared value that is stored is computed in a scratch register and copied (`GEN_OLD_CHAIN=1`).
   That second register may be the one an address was in (`GEN_OLD_VALUE` 16): `mov.w r1,@(r0,r3) / mov r1,r3 / mov.w r3,@(r0,r2)`.
   So it is as well where an address that a register holds is shared, kept on the stack, and used with a distance for an argument (32): in
   `f(p->v[0], p->v[1])` the address `p->v` is `p` itself: `mov.l r13,@r15 / mov r13,r5 / mov r13,r4 / mov.l @(4,r5),r5 / mov.l @r4,r4`. The two
@@ -299,7 +310,7 @@ From Panzer Dragoon itself, tried on the library after that:
   stay as they are; the rest is scheduled, counting the address 2 too high if nothing in the 32 could be moved.
   A block that ends by itself exactly with the 32nd entry, with its `jsr` say, is not such a case: no 2 too many after it (16 of it).
 - A scratch register that holds what was just saved on the stack is not as good as an empty one (`GEN_OLD_RANK=217`). The library agrees.
-- What is read by `*p++` and stored at once goes through r1, also where `exts` or `extu` makes the next value in the old register; a load from the stack doesn't keep its register in use (`PEP_OLD_COPY=11`).
+- What is read by `*p++` and stored at once goes through r1, also where `exts` or `extu` makes the next value in the old register; a load from the stack doesn't keep its register in use (`PEP_OLD_COPY=27`).
 - Signed `/ 2` is done in place, `/ 4` and up call `_divls` (`GEN_OLD_DIV=1`). A jump table's dispatch stands behind the cases (`GEN_OLD_SWITCH=3`).
 - The jump from a `switch` to the dispatch of its jump table goes through r3, and r3 then counts as the register chosen last, so the first case
   starts with r2 (16 of `GEN_OLD_SWITCH=23`).
