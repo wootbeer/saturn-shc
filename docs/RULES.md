@@ -440,5 +440,8 @@ the source instead (the cast below).
 - Try a limit that is used twice as a local value, `long near = 128;`, and turn the order of two such declarations round.
 - Try `if (a) x = a; else x = b;` where `x = a ? a : b;` is nearly right.
 - Try `((long *)t)[0] = 0;` for a first member that is cleared when the address should be ready before the value.
+- Try `if (1) { ... }` for a macro that looks like a bare block. The constants in it are kept apart from those around it.
+- Try an array of one, `short life[1];`, where two cases of a `switch` end in a shared store and the offset is loaded twice.
+- Try one flat array for two vectors in a struct, `long path[6];`, where a copy from one to the other keeps one address register.
 
 These are habits of Panzer Dragoon's programmers. The next game's will be others, but the same differences matter.
