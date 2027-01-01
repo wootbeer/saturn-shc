@@ -4,7 +4,7 @@ Hitachi's C compiler for the SH-2 (**SHC**), as it was in **1994**, for decompil
 behaves like it: a later version, SHC 5.0 Release 26 of 1998, changed rule by rule until its output is what the old one wrote.
 
 How near it is:
-- **Sega's library of 1994** (source and Hitachi's output are both known): 359 of 509 routines have the same code, 249 of them to the byte. SHC 5.0
+- **Sega's library of 1994** (source and Hitachi's output are both known): 361 of 509 routines have the same code, 251 of them to the byte. SHC 5.0
   unchanged gets about 43.
 - **Panzer Dragoon** (March 1995), where the C has to be written first: 290 of the first 378 routines.
 

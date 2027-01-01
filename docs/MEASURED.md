@@ -50,8 +50,9 @@ weighted by length. "Same code": the bytes can still differ, where a literal is 
 | + jumps to a jump that stands alone (`GFS_Fread` gets shorter, and the constants of five behind it move) | 0.887 | 357 | 247 |
 | + numbers that are written once among the constants, and the limit of 464 (`SCL_SetColMixMode` 0.32 to the byte) | 0.888 | 358 | 248 |
 | + a copy from memory to memory, and an array written through a pointer in memory; `do` loops of known rounds | 0.888 | 359 | 249 |
+| + rules since then from the game, the last of them: no narrower operation below a conversion | 0.890 | 361 | 251 |
 
-The last row has 3 fewer because it's counted better: since then "same code" also wants every jump to go to the same instruction. The rows
+The row before the last has 3 fewer because it's counted better: since then "same code" also wants every jump to go to the same instruction. The rows
 above may each be a few too high; "same bytes" never was.
 
 Part of the third step is better measuring, not a better compiler: literals are now recognised over a whole module.
@@ -63,4 +64,4 @@ being changed into the older one, a rule at a time. Rules of our own are in `shc
 the longest run first and can halve the score of a routine for one block that moved. It judged two of the rules above wrongly.
 
 ## A game
-Panzer Dragoon's main program, 589 routines written in C so far: 419 have the game's code, 306 of them to the byte (December 2026).
+Panzer Dragoon's main program, 589 routines written in C so far: 420 have the game's code, 307 of them to the byte (January 2027).

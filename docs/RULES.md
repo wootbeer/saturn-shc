@@ -108,8 +108,9 @@ From Sega's library:
 - Such a number (not an address) whose first use is in an inlined routine is loaded before the whole of that routine, and where one block has
   all its uses and there was a choice of ways to get there, at the entry (`MDL_OLD_START=7`). From five routines of the game; the library has no case.
   A block in braces, such as a macro's, isn't an inlined routine and doesn't count.
-- **Conversions** (`MDL_OLD_CAST=64`): an operation on chars and shorts is done in 32 bits with its `extu` and `exts`; 5.0 makes it
-  narrower. `x op= y` is made narrower by both.
+- **Conversions** (`MDL_OLD_CAST=80`): an operation on chars and shorts is done in 32 bits with its `extu` and `exts`; 5.0 makes it
+  narrower. `x op= y` is made narrower by both. 16 of it is the operation below a conversion: without it `at[1] += at[3]` adds in the other
+  order. `random_number` and `step_060974E2` are exact by it, and two more routines of the library.
 - `x &= ~0x26` with a 16-bit x is `mov #-39`, 5.0 loads H'0000FFD9 (`MDL_OLD_MASK` 1 and 2 of 15).
 - `x & 0xffff` is `and` with H'0000FFFF from the pool, also as `x &= 0xffff` (`MDL_OLD_MASK` 4 and 8); 5.0 makes it `extu.w`, and so does the arcade's.
   So an `extu.w` in old code comes from an unsigned short, never from a mask.
