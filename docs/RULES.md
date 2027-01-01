@@ -177,9 +177,13 @@ From Sega's library:
 - **`set_imask(0)`** has its `or #0,r0` (`GEN_OLD_OR0=1`), 5.0 drops an `or` with 0. Both places in the game's main program have it.
 - `x * 10` is `(x << 1) + (x << 3)`, 5.0 has `(x + (x << 2)) << 1` (`GEN_OLD_MUL=1`).
 - **Variables in memory** are read again more often: at the last use, into another register (`GEN_OLD_RELOAD=1`), and as the value of an
-  assignment to them (`GEN_OLD_VALUE=27`; but in `a = b = 1` with globals the register is used again). In `x->a = x->b = 1` with shorts
+  assignment to them (`GEN_OLD_VALUE=59`; but in `a = b = 1` with globals the register is used again). In `x->a = x->b = 1` with shorts
   or chars the constant is copied to a second register, not read back (`PEP_OLD_COPY` 8). A shared value that is stored is computed in a scratch register and copied (`GEN_OLD_CHAIN=1`).
   That second register may be the one an address was in (`GEN_OLD_VALUE` 16): `mov.w r1,@(r0,r3) / mov r1,r3 / mov.w r3,@(r0,r2)`.
+  So it is as well where an address that a register holds is shared, kept on the stack, and used with a distance for an argument (32): in
+  `f(p->v[0], p->v[1])` the address `p->v` is `p` itself: `mov.l r13,@r15 / mov r13,r5 / mov r13,r4 / mov.l @(4,r5),r5 / mov.l @r4,r4`. The two
+  copies are what is left of two loads from the stack. 5.0 copies it to a scratch register, stores that and goes on with it. Found in a routine
+  that seven programs of the game share. Where there is no distance, or no argument, the register itself is used, as in 5.0.
 - **A shared value as an argument** (`GEN_OLD_CHAIN` 8): in `f(p[0], p[0])` the value goes into a scratch register, is stored, and is copied to r5 and
   r4 (`mov.l @r12,r2 / mov.l r2,@(8,r15) / mov r2,r5 / jsr / mov r2,r4`); 5.0 loads it into r5 at once. Neither main nor the library has another case.
 - **`*x->p |= n`** (also `&=`, `^=`) takes r3 for the pointer whatever was used last (`GEN_OLD_PICK` 2048): 34 of 34 in the game. `x->m |= n` doesn't do

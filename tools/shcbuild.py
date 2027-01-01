@@ -1144,6 +1144,33 @@ extern int old_tables;
   }
 LAB_0040dfd7:
   if (left_reg_handed_over) {"""),
+    # GEN_OLD_VALUE 32: so it is if m is a variable in a register, v a variable on the stack, and the value an address that gets a number added
+    # for an argument: m is stored as it is. An array at the start of what p points to is p here
+    ("shcgen", "generate_assign_node","  dispatch_and_finalize_code_node(left);\n  if (left->op != IL_B_QUALIFY) {\n","""  dispatch_and_finalize_code_node(left);
+  if (old_setting("GEN_OLD_VALUE") & 32 && node->parent && node->desc->usage != 0 && node->parent->op == IL_ADD && node->next && node->next->op == IL_CONST && (node->parent->desc->pref_regs & 0xf0) && left->op == IL_ID && ((left->desc->value).type & 0x1f) == 8 && (left->desc->value).base == 'l' &&
+      right->op == IL_QUALIFY && right->val2 == 0 && (right->type & 0xe0) == 0x80 && right->child->op == IL_ASTER && right->child->child->op == IL_ID) {
+    gen_node *at = right->child->child;             /* the address of p's first member is p */
+    at->desc->usage = right->desc->usage; at->parent = node; at->next = right->next; left->next = at; right = at;
+  }
+  if (left->op != IL_B_QUALIFY) {
+"""),
+    ("shcgen", "generate_assign_node","  apply_template_to_node(node,node->desc->tmpl,'\\x10',(ea *)0x0,(ea *)0x0,uVar4,account_node);\n","""  { int reread = old_setting("GEN_OLD_VALUE") & 32 && node->parent && node->desc->usage != 0 && node->parent->op == IL_ADD && node->next && node->next->op == IL_CONST && (node->parent->desc->pref_regs & 0xf0) && left->op == IL_ID && ((left->desc->value).type & 0x1f) != 1 &&
+      ((left->desc->value).base == 15 || (left->desc->value).base == 'l') && ((right->desc->value).type & 0x1f) == 1 && (right->desc->value).base > 7;
+    apply_template_to_node(node,node->desc->tmpl,'\\x10',(ea *)0x0,(ea *)0x0,uVar4,account_node);
+    if (reread) {
+      node->desc->busy_regs = left->desc->busy_regs;
+      node->desc->frame_top = left->desc->frame_top;
+      copy_ea_into(&node->desc->value,&left->desc->value);
+      node->desc->opnd_class = left->desc->opnd_class;
+      if (!(node->parent->desc->pref_regs & node->desc->busy_regs)) {
+        int reg = 4; while (!(node->parent->desc->pref_regs >> reg & 1)) reg++;        /* and as part of an address it is read into the register that is wanted */
+        fill_ea(&node->desc->dest,'\\x01',(char)reg,-1,'\\0',0,(label_ref *)0x0);
+        node->desc->opnd_class = 0;
+        node->desc->busy_regs |= 1 << reg; node->desc->temp_regs |= 1 << reg; g_used_gpr_mask = g_used_gpr_mask | 1 << reg;
+      }
+    }
+  }
+"""),
     # ASM_OLD_ISSUE, what isn't an access to memory for the scheduler's rule about addresses: 8192: @-r; 16384: @r+; 32768: a multiplication;
     # 65536: any store; 2097152: a load through @(r0,rn), unless what was taken just before it was an access or a constant's load;
     # 8388608: that constant only if its round of the scheduler goes on
