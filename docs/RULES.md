@@ -50,7 +50,7 @@ From Sega's library:
   (`GEN_OLD_TABLE` 4).
   Open: after `round - n` in the arguments of one call the game avoids that register too, but after 73 other subtractions it doesn't.
 - **Copying a struct** calls `_quick_mvn` or `_slow_mvn`, whatever its length. There is no `_quick_odd_mvn` or `_quick_evn_mvn` yet (`GEN_OLD_COPY=3`).
-- **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=16293`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
+- **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=32677`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
   that return. A branch that leaves a loop through its `break` isn't shortened, nor one to a written `break` at the end of a `switch` (`PEP_OLD_THREAD=7`), and there is no jump to an empty `default`.
   In a `switch`, the last comparison's `bt` goes when its case only jumps to what follows: `case 1: break;` at the end leaves `cmp/eq #1,r0` alone (256).
   A comparison whose case only jumps (`case 1: while (x) ...`) goes straight to where that jump leads, if the case before runs into it; if nothing
@@ -65,7 +65,9 @@ From Sega's library:
   With two labels in front of that jump (two `if`s that end together), only the jumps to the nearer one are sent on, those to the farther one keep
   going to the jump (4096): six `hit_` routines of the game came right by it and four others, and seven more in the library have the same bytes.
   Inside a `switch` it is done after all where the label is the end of another `switch` in it (8192).
-  Open: which of the two then goes on to the merged end, the last comparison's `bt` (the game) or the `bra` to the `default` (here).
+  A case of which the merging left nothing but a jump: its comparison goes straight to where that leads, and a jump to an empty `default` in front
+  of it, or to the case itself, isn't changed (16384). So `bt` goes to the merged end and the last `bra` to the lone jump: 10 of 10 in the game, two in
+  each of five programs.
 - **Bytes and words at `@(d,rN)`** can be loaded to r0 only. They are copied to another register at once, 5.0 goes on in r0
   (`GEN_OLD_R0=103`), and a value isn't made in r0 because it will be stored there: `or r3,r2 / extu.w r2,r2 / mov r2,r0 / mov.w r0,@(2,r14)`.
 - **Extensions** (`GEN_OLD_EXT=7`): chars and shorts are extended before they are compared or tested, and so is an int put into one, before

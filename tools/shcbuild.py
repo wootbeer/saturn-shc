@@ -531,7 +531,7 @@ static int old_apart(lreg *b, dutbl *def) {     /* b = a, and a what a pointer g
   return from == to;
 }
 // entry: """),
-    ('shcpep','optimize_current_node_list','    PEPPOST(5, optimize_flow_graph());\n','    PEPPOST(5, optimize_flow_graph());\n    if (old_setting("PEP_OLD_MERGE") & 2) delete_dead_labels_from_node_list();\n    if (old_setting("PEP_OLD_JUMP") & 256) { extern int old_last_branches; symbol *y;\n      old_last_branches = 1;\n      for (pcVar1 = g_current_node_list; pcVar1 != (code_node *)0x0; pcVar1 = pcVar1->next_block) if (pcVar1->labno) {\n        for (y = g_symbol_hash[pcVar1->labno % 0x3fd]; y && y->number != pcVar1->labno; y = y->hash_next);\n        if (y && y->label_psd && y->label_psd->op == OP_LABEL) delete_branch_to_next_label(y->label_psd); }\n      old_last_branches = 0; }\n    if (old_setting("PEP_OLD_JUMP") & 2048) { extern void old_idle_cases(void); old_idle_cases(); }\n    if (old_setting("PEP_OLD_MERGE") & 1) merge_fallthrough_blocks_and_drop_unused_labels();\n'),
+    ('shcpep','optimize_current_node_list','    PEPPOST(5, optimize_flow_graph());\n','    if (old_setting("PEP_OLD_JUMP") & 16384) { extern void old_emptied_cases(void); old_emptied_cases(); }\n    PEPPOST(5, optimize_flow_graph());\n    if (old_setting("PEP_OLD_MERGE") & 2) delete_dead_labels_from_node_list();\n    if (old_setting("PEP_OLD_JUMP") & 256) { extern int old_last_branches; symbol *y;\n      old_last_branches = 1;\n      for (pcVar1 = g_current_node_list; pcVar1 != (code_node *)0x0; pcVar1 = pcVar1->next_block) if (pcVar1->labno) {\n        for (y = g_symbol_hash[pcVar1->labno % 0x3fd]; y && y->number != pcVar1->labno; y = y->hash_next);\n        if (y && y->label_psd && y->label_psd->op == OP_LABEL) delete_branch_to_next_label(y->label_psd); }\n      old_last_branches = 0; }\n    if (old_setting("PEP_OLD_JUMP") & 2048) { extern void old_idle_cases(void); old_idle_cases(); }\n    if (old_setting("PEP_OLD_MERGE") & 1) merge_fallthrough_blocks_and_drop_unused_labels();\n'),
     # PEP_OLD_SLOT 8: a jump to where the equal ends of two blocks were joined, and that begins with @(r0,rN): if r0 has held its constant for
     # longer, the second load of it goes, and the slot stays empty; 16: only if it is a constant from the pool, else what is before it goes there
     ('shcpep','fill_branch_delay_slots',"""        slot_rec = find_previous_slot_candidate(list,slot_rec);
@@ -1029,6 +1029,22 @@ static psd *old_lone_jump(code_node *b) {
   if (!block_has_code_records(b) || !(j = find_block_final_record(b)) || j->op != OP_JUMP || !j->ea1 || !j->ea1->labels) return 0;
   for (q = b->psd; q && (q->op == OP_DUMMY || q->op == OP_LINE || q->op == OP_CLABEL || q->op == OP_SWBGN || q->op == OP_SWEND); q = find_next_psd_record(b, q));
   return q == j ? j : 0;
+}
+/* 16384: a case of which the merging of equal ends left nothing but the jump: its comparison goes where that goes, the default's jump doesn't */
+void old_emptied_cases(void) {
+  extern short old_kept[64]; extern int old_kept_count;
+  code_node *b, *n, *c, *last; psd *p, *j; short to;
+  for (n = g_current_node_list; n; n = n->next_block) {
+    if (!n->labno || !(j = old_lone_jump(n)) || !pep_xj_label_was_made(to = j->ea1->labels->labno1)) continue;
+    for (last = 0, b = n->next_block; b; b = b->next_block) {
+      if (!block_has_code_records(b) || !(p = find_block_final_record(b)) || p->op != OP_JUMPT || !p->ea1 || !p->ea1->labels || p->ea1->labels->labno1 != n->labno) continue;
+      release_label_refs_of_record(p, 2); p->ea1->labels->labno1 = to; b->target_labno = to; increment_label_ref_count(to); last = b;
+    }
+    if (!last) continue;
+    old_kept[old_kept_count++ & 63] = n->labno;
+    for (c = g_current_node_list, b = 0; c != n; c = c->next_block) if (block_has_code_records(c)) b = 0; else if (!b) b = c;
+    for (; b && b != n; b = b->next_block) if (b->labno) old_kept[old_kept_count++ & 63] = b->labno;
+  }
 }
 void old_idle_cases(void) {
   code_node *b, *n, *c; psd *p, *j; short to; int k;
