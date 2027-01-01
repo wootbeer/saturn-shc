@@ -315,6 +315,9 @@ From Panzer Dragoon itself, tried on the library after that:
   is a division of 16 bits: `t->turn = 2161 / t->wait;` calls `_divws` with both in registers, unextended (8; one routine of the third episode, and the fifth has eight calls that look alike); `t->a = t->b / 3;` calls `_divls`.
 - **`x->a += x->b` where both are too far off for a displacement** (`GEN_OLD_FAR=1`): b is loaded first, `mov.w =00D2,r0 / mov.w @(r0,r14),r2 / add #-12,r0 /
   mov.w @(r0,r14),r3 / add r2,r3 / mov.w r3,@(r0,r14)`. 5.0 has the address of a in r0 when it comes to b, and works out that of b in another register.
+- **A branch to a test that was just made goes to that test** (`PEP_NO_THREAD=32`): in `if (a <= 0 && b) x(); if (a <= 0) y();` the first test's branch
+  goes to the second `cmp/pl`, which is made again. 5.0 sends it past the second one. A branch to a block that holds nothing but a jump is still sent on.
+  Found in one routine of the third episode.
 - **Not a rule, but the C**: a structure of a single short is copied through its address, `mov r2,r3 / add #2,r3 / mov.w @r2,r1 / mov.w r1,@r3`, a plain short
   through r0: `mov.w @r2,r0 / mov.w r0,@(2,r3)`. So where the former stands in the game there is a `struct { short turn; }`, or an array of them.
 - A jump table's dispatch stands behind the cases (`GEN_OLD_SWITCH=3`).

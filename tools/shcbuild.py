@@ -541,6 +541,8 @@ static int old_apart(lreg *b, dutbl *def) {     /* b = a, and a what a pointer g
     ('shcpep','retarget_result_to_copy_destination','(dst_reg = register_referenced_between(node,start,to,dst_reg), dst_reg == \'\\0\')','(dst_reg = register_referenced_between(node,start,old_setting("PEP_OLD_COPY") & 2 && to->op == OP_MOV_LOC && find_previous_old(node,to) && find_previous_old(node,to) != start ? find_previous_old(node,to) : to,dst_reg), dst_reg == \'\\0\')'),
     ('shcpep','retarget_result_to_copy_destination','int __cdecl retarget_result_to_copy_destination(code_node *node)','static psd *find_previous_old(code_node *node, psd *rec) {\n  psd *p = node->psd, *n;\n  while (p && (n = find_next_psd_record(node, p)) != rec) p = n;\n  return p;\n}\nint __cdecl retarget_result_to_copy_destination(code_node *node)'),
     # PEP_OLD_MERGE: blocks are joined again after the jumps to jumps are shortened, so the slot of the second one's jump is filled
+    # PEP_NO_THREAD 32: a branch to a test that was just made isn't sent past it, as with 4, but a branch to a lone jump is sent on
+    ('shcpep','remove_target_prefix_executed_by_preds',"if ((result != '\\x02') || (pep_no_thread() & 4) ||","if ((result != '\\x02') || (pep_no_thread() & 4) || (pep_no_thread() & 32 && local_14->op != OP_JUMP) ||"),
     # PEP_OLD_FOLD=1: `add #4,r2; mov.l @r2,r1` is joined to `mov.l @(4,r2),r1` also where r2 is loaded from the stack next. 5.0 counts
     # that load as a use of r2
     ('shcpep','fold_address_add_into_following_load','uVar1 = register_referenced_between(node,rec,to,reg), uVar1 != \'\\0\'','uVar1 = loaded_anew(node,rec,to,reg) ? 0 : register_referenced_between(node,rec,to,reg), uVar1 != \'\\0\''),
