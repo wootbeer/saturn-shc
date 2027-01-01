@@ -350,6 +350,10 @@ Still to do, each seen in one or more routines:
 - the order in `SND_ChgPcm` and `SND_CtrlDirMidi`
 - the order of a few instructions where two could come first, and which of two free registers is taken. This is most of what is left in Panzer Dragoon
 
+Tried and dropped: two candidates for a register that weigh the same, taken by which is used first, and not by the order of their table. Some fifty near misses of
+Panzer Dragoon came nearer, seven of them all the way, but of 181 finished routines 30 to 81 were lost, in each of the five orders tried. Four of the seven came right by
+the source instead (the cast below).
+
 ## How to write C for it
 - `k++; k &= 15;` in two statements; `(k + 1) & 15` gives other code.
 - `if (x) { } else { ... }`, or a jump to the end: hardly ever `return` in the middle of a void routine.
@@ -380,6 +384,12 @@ Still to do, each seen in one or more routines:
 - Try both ways to declare what is handed on by its address: `extern T table[]; f(table);` and `extern T object; f(&object);`. The address is the same,
   the choice of what is kept in a register is not. One routine came right that way and three came nearer, of 177 tried.
 
+- Try a cast on an address that is used more than once: `((long (*)(long, long))fixed_mul)(a, b)`, or `(long *)table + 3` for `table[1]`. The code is the same, but
+  the address counts for one use more when registers are given out, so two that weigh the same change places. Six routines came right that way. It isn't
+  a rule of the old compiler: counted so everywhere, 52 of 111 finished routines are lost.
+- Try `i = i + 1;` for `i++;` in a loop over an array named directly. The index stays an index; with `i++` the loop walks a pointer. And `x = x - 1;` before a
+  comparison stores first, where `--x` puts the store into the slot of the branch.
+- Try `if (c != 0)` for `if (c)` with a `char`: the register it is loaded to changes.
 - Try a counter as an array of one, `short wait[1]`, where a value is counted down and set again. The number to store then goes to a register before the
   address and the test uses another one. Four routines came right that way.
 - Give a table its size when it is known. `extern Shape t[7]` with a `char` index lets the compiler see how large the product gets, and it adds or
