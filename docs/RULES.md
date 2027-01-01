@@ -122,6 +122,11 @@ From Sega's library:
 - **Offsets that fit in a char** (`MDL_OLD_INDEX=1`, in the profile `panzer`): `table[i].x` of a table of less than 256 bytes is worked out as a char, with its `exts.b` or `extu.b`, in
   the game as by 5.0, but the values that a loop steps are looked for first, as if the offset were whole. 5.0 finds only the char, and steps nothing. In a loop that counts down the
   char is what is stepped (`add_06092C68`). `draw_06096D30` went from .84 to .99, `add_060998C8` from .60 to .91.
+  A small table that is a part of what a variable points to, `t->trail[i]`, keeps its char, and the loop steps that (2 of the same setting): `add #12,r4 / extu.b r4,r3`.
+  Not a local array, not a table with a name, and not one that a pointer in memory leads to.
+- **Nothing is stepped in a loop that counts up to a limit that isn't a number** (`MDL_OLD_IV` 262144, in the profile `panzer`): `for (i = 0; i < many; i++)` works out `i * 12`
+  each time. Loops that count down from an unknown number do step, and so does `do { ... } while (i < 3)` with a `break` in it. The limit has to be looked at the
+  first time a loop is seen: once its test compares addresses it isn't a number any more either. Sega's library has cases against it (.8953 to .8934).
 - **Bit fields** (`GEN_OLD_BITS=5`): one in 32 bits is written by calling `_bfslu`, never by `or #4,r0`. Sega's libraries do that 239
   times. A constant put into one counts as a use and is kept in a register (`MDL_OLD_IMM=4`): `mov #1,r13 / ... / mov r13,r0`.
   A constant that isn't in a register goes in by its byte, with both `and` and `or` even for a single bit: `mov.b @r3,r0 / and #191,r0 /
@@ -354,6 +359,9 @@ From Panzer Dragoon itself, tried on the library after that:
 - So for what is out of reach of `@(disp,rN)`: the address of an array's element is added up (`mov r4,r3 / add #32,r3 / mov.w @r3,r2`), a plain member is read
   by `@(r0,rN)` (8 and 16 of the same setting). The code tells the two apart, which helps to find the structures.
 - Blocks are joined again once jumps to jumps are shortened, so the slot of the next jump is filled (`PEP_OLD_MERGE=1`).
+- After that, the result of a call or a sum goes straight to where its copy would go, once more in every block (8 of the same setting): where the cases of a
+  `switch` share an ending, all but the last of them have `exts.w r7,r0`, not `exts.w r7,r3 / mov r3,r0`. Five routines of the game came right by it and none was lost;
+  the library stays as it is.
 - A value on its way from memory to memory doesn't go through the register its address was in (`GEN_OLD_RANK` 256). In the game about 160 against 7;
   a value that is used for something else does go there.
 - `*p++` is loaded through a copy of p that is taken away later, so it still counts when the next register is picked, unless the value is only tested
