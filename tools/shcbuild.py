@@ -1222,6 +1222,30 @@ choose_move_entry_register
     ('shcgen','choose_call_registers','// entry: ','extern int old_callee;\n// entry: '),
     ('shcgen','choose_call_registers',"g_last_chosen_reg = -1;\n    reg = choose_general_register(1,0,'\\0');","g_last_chosen_reg = -1;\n    old_callee = 1; reg = choose_general_register(1,0,'\\0'); old_callee = 0;"),
     ('shcgen','generate_statement_expression','// entry: ','extern int old_tables;\n// entry: '),
+    # GEN_OLD_POST: `v = x++` on a variable whose address has no register is v = (x = x + 1) - 1, and the address is loaded again for the store
+    ('shcgen','generate_statement_expression','// entry: ',"""static gen_node *old_node(il_op op, gen_node *like) {
+  gen_node *n = alloc_gen_node(op), *next = n->next;
+  *n = *like; n->op = op; n->child = n->next = n->parent = 0; n->desc = 0; n->symx = 0; n->lreg = 0; n->val = n->val2 = n->val3 = 0;
+  return n;
+}
+static void old_post(gen_node *node, int top) {
+  gen_node *c;
+  for (c = node->child; c; c = c->next) old_post(c, 0);
+  c = node->child;
+  if (!top && (node->op == IL_POI || node->op == IL_POD) && c && c->op == IL_ID && c->lreg == 0 && c->symx > 0 && !c->child && (node->type & 0xe0) == 0 && (node->type & 0x18) != 0x10) {
+    int step = node->op == IL_POI ? 1 : -1;
+    gen_node *a = old_node(IL_ASSIGN, node), *sum = old_node(IL_ADD, node), *one = old_node(IL_CONST, node), *back = old_node(IL_CONST, node), *from = old_node(IL_ID, c);
+    from->symx = c->symx; from->val = c->val; from->val2 = c->val2; from->val3 = c->val3;
+    c->next = 0;
+    one->val = step; back->val = -step;
+    prepend_operand(sum, one); prepend_operand(sum, from);
+    prepend_operand(a, sum); prepend_operand(a, c);
+    node->op = IL_ADD; node->val = 0; node->child = 0;
+    prepend_operand(node, back); prepend_operand(node, a);
+  }
+}
+// entry: """),
+    ('shcgen','generate_statement_expression','  reset_r0_variable_candidates();\n','  if (old_setting("GEN_OLD_POST")) old_post(stmt, 1);\n  reset_r0_variable_candidates();\n'),
     ('shcgen','generate_statement_expression','  saved_gpr_mask = g_used_gpr_mask;','  old_tables = 0;\n  saved_gpr_mask = g_used_gpr_mask;'),
     ('shcgen','generate_ordinary_call','// entry: ','extern int old_tables;\n// entry: '),
     ('shcgen','end_function_code',"  if (g_exit_record_dropped != '\\0') {\n","  if (g_exit_record_dropped != '\\0' && old_setting(\"GEN_OLD_FOREVER\") == 0) {\n"),

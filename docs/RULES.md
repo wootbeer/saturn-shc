@@ -234,6 +234,10 @@ From Sega's library:
   the second processor's loop in the game; the library's one case, `DBG_IntrProc`, comes closer too.
 - **`set_imask(0)`** has its `or #0,r0` (`GEN_OLD_OR0=1`), 5.0 drops an `or` with 0. Both places in the game's main program have it.
 - `x * 10` is `(x << 1) + (x << 3)`, 5.0 has `(x + (x << 2)) << 1` (`GEN_OLD_MUL=1`).
+- **`v = x++` on a variable whose address has no register** (`GEN_OLD_POST=1`) is done as `v = (x = x + 1) - 1`: the address goes into the register the value is
+  for, and is loaded again for the store, `mov.l =x,r4 / mov.w @r4,r4 / add #1,r4 / mov.l =x,r3 / mov.w r4,@r3 / add #-1,r4`. 5.0 loads it once. All 88 places in the
+  game where the address got no register are so, in routines that use the variable several times over; where it got one, and in a plain `x++;`, it's loaded once.
+  13 routines came nearer, none went away (`step_060AC340` .95 to .99). The library has no such place.
 - **Variables in memory** are read again more often: at the last use, into another register (`GEN_OLD_RELOAD=1`), and as the value of an
   assignment to them (`GEN_OLD_VALUE=59`; but in `a = b = 1` with globals the register is used again). In `x->a = x->b = 1` with shorts
   or chars the constant is copied to a second register, not read back (`PEP_OLD_COPY` 8), but a short that is wanted in r0, such as a divisor in `t->wait = 40; x = y / t->wait;`, is
