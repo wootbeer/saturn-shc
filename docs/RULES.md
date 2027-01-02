@@ -374,6 +374,7 @@ From Panzer Dragoon itself, tried on the library after that:
 
 - **`x->a += x->b` where both are too far off for a displacement** (`GEN_OLD_FAR=1`): b is loaded first, `mov.w =00D2,r0 / mov.w @(r0,r14),r2 / add #-12,r0 /
   mov.w @(r0,r14),r3 / add r2,r3 / mov.w r3,@(r0,r14)`. 5.0 has the address of a in r0 when it comes to b, and works out that of b in another register.
+  The offset of a structure in a structure counts in full: `t->left -= b->hit.d` with `hit` at 76 and `d` at 13 in it is too far off for a char, though neither number is.
 - **A branch to a test that was just made goes to that test** (`PEP_NO_THREAD=32`): in `if (a <= 0 && b) x(); if (a <= 0) y();` the first test's branch
   goes to the second `cmp/pl`, which is made again. 5.0 sends it past the second one. A branch to a block that holds nothing but a jump is still sent on.
   Found in one routine of the third episode.
@@ -435,6 +436,10 @@ whose largest routines, about 2,000 instructions each, are so; the library and S
 - `t->life -= n` with `life` too far off for a displacement and `n` a `short` or `char` on the stack (`GEN_OLD_FAR` 2): n is loaded first, through r0, `mov.w @(22,r15),r0 / mov r0,r2 / mov.w =0154,r0 / mov.w @(r0,r3),r1`.
   5.0 has r0 taken already and makes n's address in a register. 34 to none. If `t` is on the stack as well it's still loaded before n (4).
 - The far jump from a `switch` to its jump table goes by r3 (8 of `GEN_OLD_SWITCH`), as the one to its comparisons does. All five in the game.
+- Constants are written by other sizes (`PEP_OLD_COUNT` 4 and 8, so 15 in all). A long read from the stack counts 6 if it goes into r3, and 8 into any other register, where the table
+  below has 10; an address is counted once between two jumps, not each time it's used; and that of a jump *back* isn't counted at all. Solved for from 246 decisions in the six routines:
+  the usual sizes get 66 of them wrong, these 8. 36 blocks of constants stood in a wrong place, now 5, four of them where the C is still wrong. `shcpep` takes a routine for one of these
+  if it has locals, saves nothing but r8 and has more than 100 statements; those that are merely short, and so need no register, have up to 15.
 
 These were found in the game. None makes Sega's library worse; the rules for tables and for joined blocks take it from 329 to 333 routines,
 and the later ones to 359.

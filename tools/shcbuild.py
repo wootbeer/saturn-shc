@@ -1331,7 +1331,7 @@ static int old_number(gen_node *n, int size) {
   return l->op == IL_ID && l->lreg == 0 && find_register_holding_variable(l) == -1;
 }
 // entry: """),
-    ('shcgen','generate_statement_expression',"  CTRACE('S', -1, stmt->op);\n  dispatch_and_finalize_code_node(stmt);\n","  CTRACE('S', -1, stmt->op);\n  if (number_last && old_number(stmt, 4)) g_last_chosen_reg = (char)number_last;\n  number_last = 0;\n  saved_number = old_number(stmt, 2);\n  if (saved_number) g_last_chosen_reg = 0;\n  if (saved_number && number_held > 0 && old_pointer(stmt) == number_symx) g_last_chosen_reg = (char)(number_held == 3 ? 0 : number_held + 1);\n  number_held = 0;\n  dispatch_and_finalize_code_node(stmt);\n  if (saved_number && old_setting(\"GEN_OLD_LAST\") & 2048) invalidate_register_contents(0xe);\n  if (saved_number && (stmt->child->desc->value.type & 0x1f) == 8 && stmt->child->desc->value.base > 0 && stmt->child->desc->value.base < 4) number_last = stmt->child->desc->value.base;\n  if (old_setting(\"GEN_OLD_LAST\") & 8192 && stmt->op == IL_ASSIGN && stmt->child->op == IL_ID && stmt->child->lreg == 0 && stmt->child->symx > 0 && (stmt->child->type & 0xe0) == 0 && (stmt->child->type & 0xf8) <= 8 && (stmt->child->next->desc->value.type & 0x1f) == 1 && stmt->child->next->desc->value.base == 3) g_last_chosen_reg = 3;\n  number_symx = old_setting(\"GEN_OLD_LAST\") & 4096 ? old_pointer(stmt) : 0;\n  if (number_symx && !saved_number && ((stmt->child->desc->value.type & 0x1f) == 2 || (stmt->child->desc->value.type & 0x1f) == 8) && stmt->child->desc->value.base > 0 && stmt->child->desc->value.base < 4) number_held = stmt->child->desc->value.base;\n"),
+    ('shcgen','generate_statement_expression',"  CTRACE('S', -1, stmt->op);\n  dispatch_and_finalize_code_node(stmt);\n","  CTRACE('S', -1, stmt->op);\n  if (number_last && old_number(stmt, 4)) g_last_chosen_reg = (char)number_last;\n  number_last = 0;\n  saved_number = old_number(stmt, 2);\n  if (saved_number) g_last_chosen_reg = 0;\n  if (saved_number && number_held > 0 && old_pointer(stmt) == number_symx) g_last_chosen_reg = (char)(number_held == 3 ? 0 : number_held + 1);\n  number_held = 0;\n  dispatch_and_finalize_code_node(stmt);\n  if (saved_number && old_setting(\"GEN_OLD_LAST\") & 2048) invalidate_register_contents(0xe);\n  if (saved_number && (stmt->child->desc->value.type & 0x1f) == 8 && stmt->child->desc->value.base > 0 && stmt->child->desc->value.base < 4) number_last = stmt->child->desc->value.base;\n  if (old_setting(\"GEN_OLD_LAST\") & 8192 && stmt->op == IL_ASSIGN && stmt->child->op == IL_ID && stmt->child->lreg == 0 && stmt->child->symx > 0 && (stmt->child->desc->value.base == 15 || stmt->child->desc->dest.base == 15) && (stmt->child->type & 0xe0) == 0 && (stmt->child->type & 0xf8) <= 8 && (stmt->child->next->desc->value.type & 0x1f) == 1 && stmt->child->next->desc->value.base == 3) g_last_chosen_reg = 3;\n  number_symx = old_setting(\"GEN_OLD_LAST\") & 4096 ? old_pointer(stmt) : 0;\n  if (number_symx && !saved_number && ((stmt->child->desc->value.type & 0x1f) == 2 || (stmt->child->desc->value.type & 0x1f) == 8) && stmt->child->desc->value.base > 0 && stmt->child->desc->value.base < 4) number_held = stmt->child->desc->value.base;\n"),
     ('shcgen','generate_statement_expression','  old_tables = 0;\n','  int saved_number;\n  old_tables = 0;\n'),
     ('shcgen','generate_ordinary_call','// entry: ','extern int old_tables;\n// entry: '),
     ('shcgen','end_function_code',"  if (g_exit_record_dropped != '\\0') {\n","  if (g_exit_record_dropped != '\\0' && old_setting(\"GEN_OLD_FOREVER\") == 0) {\n"),
@@ -1385,10 +1385,12 @@ extern int old_tables;
 """),
     # GEN_OLD_FAR: in `a->x += a->y`, both too far off for a displacement, y may have r0 though x's address has it; so y is loaded first
     ('shcgen','generate_operator_by_template','// entry: ',"""static int old_far(gen_node *n, gen_node *l, gen_node *r) {
+  int off;
   if (!(old_setting("GEN_OLD_FAR") & 1) || n->op < IL_A_ADD || n->op > IL_A_OR || (l->desc->value.type & 0x1f) != 9 || !(l->desc->temp_regs & 1)) return 0;
   while (r->op == IL_CAST && r->child) r = r->child;
   if (old_setting("GEN_OLD_FAR") & 2 && r->op == IL_ID && r->lreg == 0 && r->symx > 0 && (r->type & 0xe0) == 0 && (r->type & 0xf8) <= 8) return 1;
-  return r->op == IL_QUALIFY && r->val2 > ((r->type & 0xe0) == 0 ? (r->type & 0xf8) == 8 ? 30 : (r->type & 0xf8) == 0 ? 15 : 60 : 60);
+  if (r->op == IL_QUALIFY) { gen_node *q = r->child; for (off = r->val2; q && q->op == IL_QUALIFY; q = q->child) off += q->val2; }     /* a struct in a struct: `a->hit.d` */
+  return r->op == IL_QUALIFY && off > ((r->type & 0xe0) == 0 ? (r->type & 0xf8) == 8 ? 30 : (r->type & 0xf8) == 0 ? 15 : 60 : 60);
 }
 // entry: """),
     # GEN_OLD_FAR 4: with x on the stack, x itself is still loaded before y
@@ -1550,12 +1552,17 @@ LAB_0040dfd7:
      """  local_4 = (uint)sVar1;
   { static int begun; if (!begun) { begun = 1; g_pool_carried_code_bytes = pool_size("PEP_POOL_BEGUN", g_pool_carried_code_bytes); } }     /* what the file has before its first routine */
   { char *each = getenv("PEP_POOL_EACH"); if (each && op == OP_ENTER) g_pool_carried_code_bytes = atoi(each) - _g_pool_carried_literal_bytes; }     /* the same before each */
+  if (old_setting("PEP_OLD_COUNT") & 8) {     /* a jump back to a label that is known by now */
+    if (op == OP_ENTER) memset(known_label, 0, sizeof known_label);
+    if ((op == OP_LABEL || op == OP_CLABEL) && *(short *)&rec->ea1 > 0) known_label[*(short *)&rec->ea1] = 1;
+  }
   if (old_setting("PEP_OLD_POOL")) {
     if (op == OP_ENTER) { local_4 = 60; if (old_setting("PEP_OLD_POOL") & 8) g_pool_segment_has_word = g_pool_carried_has_word = 1; }
     if (op == OP_EXIT) local_4 = 52;
     if (op == OP_RETURN) local_4 = count_saved_registers((short)g_current_aux_index) < 2 ? 24 : 20;
     if (op == OP_MOV_LOC) local_4 = old_setting("PEP_OLD_POOL") & 4 && rec->ea2 && (rec->ea2->type & 0x1f) == 1 && (rec->flg & 7) == 2 &&
       !(old_setting("PEP_OLD_POOL") & 256 && rec->sptravel) ? 10 : 8;     /* 4: a long read from the stack; 256: not while something is pushed */
+    if (old_setting("PEP_OLD_COUNT") & 4 && op == OP_MOV_LOC && local_4 == 10 && ALL_ON_STACK) local_4 = rec->ea2->base == 3 ? 6 : 8;     /* in a routine that keeps all on the stack a long read into r3 is 6, another 8 */
     if (op == OP_MOVA_LC) local_4 += 2;
     if (op == OP_MOVI) local_4 = 4;
     { ea *from = rec->ea1, *into = rec->ea2;     /* 512: a read from the stack counts 2 while something is pushed; 1024: and taking that back 4 */
@@ -1582,15 +1589,25 @@ LAB_0040dfd7:
     ("shcpep", "decide_literal_pool_placement",
      """uint __cdecl decide_literal_pool_placement(psd *rec,FILE *lit_out)
 """,
-     """static int pool_size(const char *name, int usual) { char *v = getenv(name); return v ? atoi(v) : usual; }
+     """#define ALL_ON_STACK (!(g_aux_record_table[g_current_aux_index].saved_regs & 0x7e00) && g_aux_record_table[g_current_aux_index].frame_size && g_aux_record_table[g_current_aux_index].asb_word > 100)
+#include <string.h>
+char known_label[32768];
+static int pool_size(const char *name, int usual) { char *v = getenv(name); return v ? atoi(v) : usual; }
 
 uint __cdecl decide_literal_pool_placement(psd *rec,FILE *lit_out)
 """),
     # and no constant is shared: each counts its bytes again, wherever it is used
     ("shcpep", "find_pool_literal",
+     """int __cdecl find_pool_literal(""",
+     """/* a long routine that has variables on the stack and saves no register for one: with more than 250 uses it wasn't optimised. asb_word counts its statements */
+#define ALL_ON_STACK (!(g_aux_record_table[g_current_aux_index].saved_regs & 0x7e00) && g_aux_record_table[g_current_aux_index].frame_size && g_aux_record_table[g_current_aux_index].asb_word > 100)
+extern char known_label[32768];
+int __cdecl find_pool_literal("""),
+    ("shcpep", "find_pool_literal",
      """  found = 0;
   hash = value;""",
-     """  if (old_setting("PEP_OLD_POOL") & 2 && !(old_setting("PEP_OLD_POOL") & 2048 && !labels)) return 0;     /* 2048: plain numbers are, addresses not */
+     """  if (old_setting("PEP_OLD_POOL") & 2 && !(old_setting("PEP_OLD_POOL") & 2048 && !labels) && !(old_setting("PEP_OLD_COUNT") & 4 && ALL_ON_STACK)) return 0;     /* 2048: plain numbers are, addresses not */
+  if (old_setting("PEP_OLD_COUNT") & 8 && ALL_ON_STACK && labels && labels->labno1 > 0 && labels->labno1 < 32768 && known_label[labels->labno1]) return 1;
   found = 0;
   hash = value;"""),
     # ASM_OLD_RESULT, whose result the next instruction doesn't use if there is another one, as with a loaded register: 1: a shift by one;
