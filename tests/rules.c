@@ -136,3 +136,11 @@ void options(long *p)
         }
     }
 }
+
+/* three rounds, written out: no loop is left */
+extern void hang(long *to, long *what);
+void hang_three(long **p)
+{
+    int k;
+    for (k = 1; k < 4; k++) hang(p[0], p[k]);
+}

@@ -92,6 +92,10 @@ From Sega's library:
   5.0's rule and the game's. With more statements 5.0 writes it out four times, and a second loop for the rounds that are left over. The old one does so
   only if nothing is left over (`MDL_OLD_FOUR` 1): `break_06097DFC` of the second episode has five rounds of sixteen statements, written once.
   Where the number of rounds is known it is never written out four times at all (2): `show_06096848`, and eight loops of `jointed.c`. The setting is 3.
+- **What is written out completely is no loop any more** (`MDL_OLD_ONCE=2`): after three rounds are written out of three, 5.0 notes that one round is left,
+  then builds its tables of loops anew, which forgets it, and the test and the jump to it stay. The old one takes them away, so the counter's values come in as
+  constants: `for (k = 1; k < 4; k++)` over a table of pointers loads 4, 8 and 12 (`step_060A2F34`, .83 without and .90 with it). There isn't one loop in
+  the whole game that runs once after being written out. A `goto` elsewhere in the routine, such as the one an inlined `return` becomes, makes no difference.
 - **`do ... while` is written out too** (`MDL_OLD_DO=1`). 5.0 has the code for it but never gets there: it looks for a loop's start value at the test, where
   a `do` shows only its step. The old one counted those rounds as well, and wrote the loop out two or three times by the rule above, not four times, and
   not if the counter is a `short`. It is how a loop without a jump to its test is told from a `for`: `i = 9; do { ... } while (--i >= 0);` is written
@@ -182,7 +186,7 @@ From Sega's library:
 - `x &= c` and `x |= c` on a field out of reach load the constant first and then the r0 of `@(r0,rN)` (`PEP_OLD_CONST=3`): 27 of 28 in
   Sega's libraries.
 - **Whole passes are missing**: nothing computed in one block is used in another (`MDL_OLD_GCSE=15`), and a loop that runs once stays a loop
-  (`MDL_NO=64`).
+  (`MDL_NO=64`), unless it was written out, see above.
 - **A big routine isn't optimised at all**: the compiler gives up at a number of uses of common expressions. 5.0's limit is 512, the old one is
   250 (`MDL_USES=250`; `MDL_LEAVES` is the one for different expressions, 2048 in both as far as we know). Three big routines of
   the game show it: one of 1,051 instructions and one of 680 still are optimised, one of 1,106 (`fly_0609BE68`, all its bytes right) isn't any more. So

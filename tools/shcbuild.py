@@ -617,6 +617,13 @@ static void old_const_first(code_node *n) {"""),
      """    { int old = old_setting("MDL_OLD_GCSE");
       if (node->op == IL_ID ? old & 1 : op_class == 4 ? old & 2 : op_class == 8 ? old & 4 : old & 8) return node; }
     has_temp = tree_has_temp_id(node);\n"""),
+    # MDL_OLD_ONCE=2: a loop of two or three rounds that's written out isn't a loop any more: 5.0 notes that one round is left and forgets it at once
+    ('shcmdl','unroll_counted_loops','  lp->repet = 1;\n  return;\n}','  lp->repet = 1;\n  if (old_setting("MDL_OLD_ONCE") & 2 && lp->node->flag2 & 0x2000 && !(lp->flag & 0x1000)) {\n    il_node *old_body = lp->node->child;\n    if (lp->node->op == IL_FOR) old_body = old_body->next;\n    replace_and_free_node(lp->node, copy_tree(0, old_body));\n    old_taken_out = 1;\n  }\n  return;\n}'),
+    ('shcmdl','unroll_counted_loops','int __cdecl unroll_counted_loops(','int old_taken_out;\nint __cdecl unroll_counted_loops('),
+    ('shcmdl','optimize_function','      unroll_counted_loops(g_loop_tree);\n','      old_taken_out = 0;\n      unroll_counted_loops(g_loop_tree);\n'),
+    ('shcmdl','optimize_function','  mdl_gcse_unrolled = 0;\n','  old_taken_out = 0;\n  mdl_gcse_unrolled = 0;\n'),
+    ('shcmdl','optimize_function',"int __cdecl optimize_function(","extern int old_taken_out;\nint __cdecl optimize_function("),
+    ('shcmdl','optimize_function',"    g_loops_flattened = '\\0';\n","    g_loops_flattened = old_taken_out;\n"),
     # MDL_NO: optimiser passes left out. 1 tail calls, 2 the step of a do loop's test, 4 and 8 loop invariants before and after, 16 induction,
     # 32 loops turned round, 64 loops run once, 128 common code, 256 sharing in a block, 512 for to do, 1024 dt, 2048 dead stores, 4096 sharing
     # across blocks
