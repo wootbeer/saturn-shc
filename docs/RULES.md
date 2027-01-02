@@ -490,6 +490,8 @@ the source instead (the cast below).
 - Try both ways to declare what is handed on by its address: `extern T table[]; f(table);` and `extern T object; f(&object);`. The address is the same,
   the choice of what is kept in a register is not. One routine came right that way and three came nearer, of 177 tried.
 
+- Two that weigh the same: which of them gets the register is decided by 5.0's sort, which doesn't keep the order of equals. That is the old compiler's sort too: with one that
+  keeps their order, or turns it round, the library falls from 371 routines with the same code to 306 and 325. So look for the cause in the weights, or in the order that they come in.
 - Try a cast on an address that is used more than once: `((long (*)(long, long))fixed_mul)(a, b)`, or `(long *)table + 3` for `table[1]`. The code is the same, but
   the address counts for one use more when registers are given out, so two that weigh the same change places. Six routines came right that way. It isn't
   a rule of the old compiler: counted so everywhere, 52 of 111 finished routines are lost.
