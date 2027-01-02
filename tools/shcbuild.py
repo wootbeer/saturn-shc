@@ -294,8 +294,8 @@ static int sends_earlier_on(psd *rec)
 }
 int __cdecl rewrite_branch_target_chains(psd *rec)"""),
     ('shcpep','rewrite_branch_target_chains','((op = final_rec->op, op == OP_JUMP || (op == OP_JUMPT)) || (op == OP_JUMPF))','((op = final_rec->op, op == OP_JUMP || (op == OP_JUMPT && send_conditional(rec))) || (op == OP_JUMPF && send_conditional(rec)))'),
-    ('shcpep','optimize_flow_graph','if (block->preds != (flow_edge *)0x0 && ','if (block->preds != (flow_edge *)0x0 && !goes_to_kept(block) && '),
-    ('shcpep','optimize_flow_graph','int __cdecl optimize_flow_graph(void)','int goes_to_kept(flow_block *from);\nint __cdecl optimize_flow_graph(void)'),
+    ('shcpep','optimize_flow_graph','if (block->preds != (flow_edge *)0x0 && ','if (block->preds != (flow_edge *)0x0 && !goes_to_kept(block) && !old_kept_break(block) && '),
+    ('shcpep','optimize_flow_graph','int __cdecl optimize_flow_graph(void)','int goes_to_kept(flow_block *from);\nint old_kept_break(flow_block *from);\nint __cdecl optimize_flow_graph(void)'),
     # 4096: with two labels in front of that jump (two ifs that end together), only the jumps to the nearer one are sent on
     ('shcpep','rewrite_branch_target_chains','/* 1024: a jump alone behind its label,','''short old_kept[64]; int old_kept_count;
 static void old_keep_labels(code_node *b) {
@@ -1072,7 +1072,8 @@ static int old_takes_place(il_node *n) {
     ("shcgen", "generate_assign_node", "  if (left->op == IL_ID) {\n    forget_register_copies_of_variable(left);\n", "  if (old_target) node->desc->target_regs = old_target;\n  if (left->op == IL_ID) {\n    forget_register_copies_of_variable(left);\n"),
     ("shcgen", "generate_assign_node", "  bool left_reg_handed_over;\n", "  bool left_reg_handed_over;\n  ushort old_target = 0;\n"),
     # PEP_OLD_THREAD: a branch to a block that only jumps on isn't sent on when that jump 1: leaves a loop, 2: goes back to its top,
-    # 4: is a break written at the end of a switch
+    # 4: is a break written at the end of a switch; 8: nor is the jump over an else in front of it, by the pass that compares a block with
+    # what leads to it
     ("shcpep", "simplify_flow_block",
      """!pep_no_thread_here((int *)block, (int *)pfVar1) &&""",
      """!pep_no_thread_here((int *)block, (int *)pfVar1) && !jump_crosses_loop(block, pfVar1) && !goes_to_kept(block) &&"""),
@@ -1098,6 +1099,12 @@ static int jump_crosses_loop(flow_block *from, flow_block *to)
   if (rule & 4 && b->target->prev && !(b->target->prev->flags & 1)) { psd *own = find_block_final_record(from->code), *test = find_block_final_record(to->prev->code); if (own && test && own->expno != test->expno) return 1; }
   while (b->prev && b->code && !b->code->labno) b = b->prev;
   return !b->prev || !(b->prev->flags & 1);    /* a switch's comparisons jump back too, but no case runs into them */
+}
+int old_kept_break(flow_block *from)
+{
+  psd *p;
+  if (!(old_setting("PEP_OLD_THREAD") & 8) || !from->code || !from->target || !from->code->psd || !(p = find_next_psd_record(from->code, from->code->psd)) || p->op != OP_JUMP) return 0;
+  return jump_crosses_loop(from, from->target) != 0;
 }
 char __cdecl simplify_flow_block(flow_block *block)"""),
     # PEP_OLD_JUMP 256: the last bt of a switch's comparisons is dropped where its case only jumps to what follows

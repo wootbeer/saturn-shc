@@ -54,7 +54,9 @@ From Sega's library:
   Open: after `round - n` in the arguments of one call the game avoids that register too, but after 73 other subtractions it doesn't.
 - **Copying a struct** calls `_quick_mvn` or `_slow_mvn`, whatever its length. There is no `_quick_odd_mvn` or `_quick_evn_mvn` yet (`GEN_OLD_COPY=3`).
 - **Jumps** (`XJUMP_OFF`, `PEP_OLD_JUMP=65445`): a jump to a jump stays, and so does `bt L / bra D / nop / L:`. Equal tails are merged, except those
-  that return. A branch that leaves a loop through its `break` isn't shortened, nor one to a written `break` at the end of a `switch` (`PEP_OLD_THREAD=7`), and there is no jump to an empty `default`.
+  that return. A branch that leaves a loop through its `break` isn't shortened, nor one to a written `break` at the end of a `switch` (`PEP_OLD_THREAD=15`; the 8: nor the jump over an `else` that ends in front of such a `break`), and there is no jump to an empty `default`.
+  So the last `case` shows how it was written: `if (x) { ... } break;` keeps `bt.s L / ... / L: bra end`; without the `break`, `bt.s` goes straight to the end and the last
+  instruction goes into the slot; with the `break` inside the `if`, `bt.s` goes straight and only what ends inside goes by `L: bra end`. In the game's third episode nine routines show the last form.
   In a `switch`, the last comparison's `bt` goes when its case only jumps to what follows: `case 1: break;` at the end leaves `cmp/eq #1,r0` alone (256).
   A comparison whose case only jumps (`case 1: while (x) ...`) goes straight to where that jump leads, if the case before runs into it; if nothing
   runs into it, the jump stays and is jumped to (512). Three routines of the first episode came right and two nearer; nothing else changed,
