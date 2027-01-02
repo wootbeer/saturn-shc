@@ -555,6 +555,18 @@ static int old_apart(lreg *b, dutbl *def) {     /* b = a, and a what a pointer g
     # 2: a load from the stack isn't a use of the register it loads, so `mov #1,r3; mov r3,r0` before one is `mov #1,r0`
     ('shcpep','retarget_result_to_copy_destination','(dst_reg = register_referenced_between(node,start,to,dst_reg), dst_reg == \'\\0\')','(dst_reg = register_referenced_between(node,start,old_setting("PEP_OLD_COPY") & 2 && to->op == OP_MOV_LOC && find_previous_old(node,to) && find_previous_old(node,to) != start ? find_previous_old(node,to) : to,dst_reg), dst_reg == \'\\0\')'),
     ('shcpep','retarget_result_to_copy_destination','int __cdecl retarget_result_to_copy_destination(code_node *node)','static psd *find_previous_old(code_node *node, psd *rec) {\n  psd *p = node->psd, *n;\n  while (p && (n = find_next_psd_record(node, p)) != rec) p = n;\n  return p;\n}\nint __cdecl retarget_result_to_copy_destination(code_node *node)'),
+    # PEP_OLD_COPY 32: a pointer loaded from the stack to r0 and copied to have a number added stays in r0
+    ('shcpep','retarget_result_to_copy_destination','// entry: ',"""static int old_base(code_node *node, psd *rec, psd *copy) {
+  psd *p = copy; int reg = copy->ea2->base;
+  if (!(old_setting("PEP_OLD_COPY") & 32) || rec->op != OP_MOV_LOC || (rec->flg & 3) != 2 || rec->ea2->base != 0) return 0;
+  while ((p = find_next_psd_record(node, p)) != 0) {
+    if (p->op == OP_ADD && (p->ea1->type & 0x1f) == 7 && (p->ea2->type & 0x1f) == 1 && p->ea2->base == reg) return 1;
+    if (operand_uses_register(p, reg, 1) || operand_uses_register(p, reg, 2) || record_changes_register(p, reg)) return 0;
+  }
+  return 0;
+}
+// entry: """),
+    ('shcpep','retarget_result_to_copy_destination',"          if ((uVar2 == '\\0') &&\n","          if ((uVar2 == '\\0') && !old_base(node, rec, start) &&\n"),
     # PEP_OLD_MERGE: blocks are joined again after the jumps to jumps are shortened, so the slot of the second one's jump is filled
     # 8: then the result of a call or a sum goes straight to where its copy goes, once more in every block
     # PEP_NO_THREAD 32: a branch to a test that was just made isn't sent past it, as with 4, but a branch to a lone jump is sent on
@@ -1296,6 +1308,31 @@ static void old_post(gen_node *node, int top) {
 // entry: """),
     ('shcgen','generate_statement_expression','  reset_r0_variable_candidates();\n','  if (old_setting("GEN_OLD_POST")) old_post(stmt, 1);\n  reset_r0_variable_candidates();\n'),
     ('shcgen','generate_statement_expression','  saved_gpr_mask = g_used_gpr_mask;','  old_tables = 0;\n  saved_gpr_mask = g_used_gpr_mask;'),
+    # GEN_OLD_LAST 1024: after `p->c = 1;` with a char or short and p on the stack, where r0 is chosen for the number first and then the register for p,
+    # that register is the last one for a long stored by the next statement through such a pointer
+    ('shcgen','generate_statement_expression','// entry: ',"""static int number_last, number_held, number_symx;
+static int old_pointer(gen_node *n) {       /* p in `p->c = 1;`, if it's on the stack */
+  gen_node *l = n->child;
+  if (n->op != IL_ASSIGN || !l->next || l->next->op != IL_CONST || (l->type & 0xe0) || (l->type & 0xf8) > 8) return 0;
+  while (l->op == IL_QUALIFY) l = l->child;
+  if (l->op != IL_ASTER || l->child->op != IL_ID || l->child->lreg != 0) return 0;
+  return l->child->symx;
+}
+static int old_number(gen_node *n, int size) {
+  gen_node *l = n->child; int kind, away = 0;
+  if (!(old_setting("GEN_OLD_LAST") & 1024) || n->op != IL_ASSIGN || l->next->op != IL_CONST || (l->type & 0xe0)) return 0;
+  kind = l->type & 0xf8;
+  if (size == 4 ? kind != 0x10 && kind != 0x18 : kind > 8 || l->op != IL_QUALIFY || l->val2 == 0) return 0;
+  for (; l->op == IL_QUALIFY; l = l->child) away += l->val2;
+  if (size != 4 && away > (kind ? 30 : 15)) return 0;
+  if (l->op != IL_ASTER) return 0;
+  l = l->child;
+  if (size == 4) while (l->op == IL_ADD || l->op == IL_QUALIFY || l->op == IL_ASTER) l = l->child;
+  return l->op == IL_ID && l->lreg == 0 && find_register_holding_variable(l) == -1;
+}
+// entry: """),
+    ('shcgen','generate_statement_expression',"  CTRACE('S', -1, stmt->op);\n  dispatch_and_finalize_code_node(stmt);\n","  CTRACE('S', -1, stmt->op);\n  if (number_last && old_number(stmt, 4)) g_last_chosen_reg = (char)number_last;\n  number_last = 0;\n  saved_number = old_number(stmt, 2);\n  if (saved_number) g_last_chosen_reg = 0;\n  if (saved_number && number_held > 0 && old_pointer(stmt) == number_symx) g_last_chosen_reg = (char)(number_held == 3 ? 0 : number_held + 1);\n  number_held = 0;\n  dispatch_and_finalize_code_node(stmt);\n  if (saved_number && old_setting(\"GEN_OLD_LAST\") & 2048) invalidate_register_contents(0xe);\n  if (saved_number && (stmt->child->desc->value.type & 0x1f) == 8 && stmt->child->desc->value.base > 0 && stmt->child->desc->value.base < 4) number_last = stmt->child->desc->value.base;\n  if (old_setting(\"GEN_OLD_LAST\") & 8192 && stmt->op == IL_ASSIGN && stmt->child->op == IL_ID && stmt->child->lreg == 0 && stmt->child->symx > 0 && (stmt->child->type & 0xe0) == 0 && (stmt->child->type & 0xf8) <= 8 && (stmt->child->next->desc->value.type & 0x1f) == 1 && stmt->child->next->desc->value.base == 3) g_last_chosen_reg = 3;\n  number_symx = old_setting(\"GEN_OLD_LAST\") & 4096 ? old_pointer(stmt) : 0;\n  if (number_symx && !saved_number && ((stmt->child->desc->value.type & 0x1f) == 2 || (stmt->child->desc->value.type & 0x1f) == 8) && stmt->child->desc->value.base > 0 && stmt->child->desc->value.base < 4) number_held = stmt->child->desc->value.base;\n"),
+    ('shcgen','generate_statement_expression','  old_tables = 0;\n','  int saved_number;\n  old_tables = 0;\n'),
     ('shcgen','generate_ordinary_call','// entry: ','extern int old_tables;\n// entry: '),
     ('shcgen','end_function_code',"  if (g_exit_record_dropped != '\\0') {\n","  if (g_exit_record_dropped != '\\0' && old_setting(\"GEN_OLD_FOREVER\") == 0) {\n"),
     ('shcgen','emit_psd_instruction','  if (((op == 0x81) && ((src->type & 0x1f) == 7)) &&','  if (((op == 0x81 && old_setting("GEN_OLD_OR0") == 0) && ((src->type & 0x1f) == 7)) &&'),
@@ -1350,11 +1387,29 @@ extern int old_tables;
     ('shcgen','generate_operator_by_template','// entry: ',"""static int old_far(gen_node *n, gen_node *l, gen_node *r) {
   if (!(old_setting("GEN_OLD_FAR") & 1) || n->op < IL_A_ADD || n->op > IL_A_OR || (l->desc->value.type & 0x1f) != 9 || !(l->desc->temp_regs & 1)) return 0;
   while (r->op == IL_CAST && r->child) r = r->child;
+  if (old_setting("GEN_OLD_FAR") & 2 && r->op == IL_ID && r->lreg == 0 && r->symx > 0 && (r->type & 0xe0) == 0 && (r->type & 0xf8) <= 8) return 1;
   return r->op == IL_QUALIFY && r->val2 > ((r->type & 0xe0) == 0 ? (r->type & 0xf8) == 8 ? 30 : (r->type & 0xf8) == 0 ? 15 : 60 : 60);
 }
 // entry: """),
-    ('shcgen','try_evaluate_right_operand_first','  if (((node->desc->flags2 & 0x40) == 0) && (node->op != IL_ARG)) {\n','  if (((node->desc->flags2 & 0x40) == 0 || old_setting("GEN_OLD_FAR") & 1 && node->op >= IL_A_ADD && node->op <= IL_A_OR && (left->desc->value.type & 0x1f) == 9 && (right->desc->value.type & 0x1f) == 1) && (node->op != IL_ARG)) {\n'),
-    ('shcgen','try_evaluate_right_operand_first','        right_regs = ea_register_mask(op);\n','        if (old_setting("GEN_OLD_FAR") & 1 && node->op >= IL_A_ADD && node->op <= IL_A_OR && (left->desc->value.type & 0x1f) == 9 && (right_desc->value.type & 0x1f) == 1) op = &right_desc->value;\n        right_regs = ea_register_mask(op);\n'),
+    # GEN_OLD_FAR 4: with x on the stack, x itself is still loaded before y
+    ('shcgen','emit_node_operands_and_template','// entry: ','gen_node *old_early;\n// entry: '),
+    ('shcgen','emit_node_operands_and_template','    for (; n != iVar4; n = n + step) {\n',"""    if (step == -1 && old_setting("GEN_OLD_FAR") & 4 && node->op >= IL_A_ADD && node->op <= IL_A_OR && (node->child->desc->value.type & 0x1f) == 9) {
+      gen_node *x = node->child;
+      while (x->op == IL_QUALIFY && x->child) x = x->child;
+      if (x->op == IL_ASTER && x->child && x->child->op == IL_ID && x->child->lreg == 0 && x->child->symx > 0) { emit_node_code(x->child); old_early = x->child; }
+    }
+    for (; n != iVar4; n = n + step) {
+"""),
+    ('shcgen','emit_node_code','// entry: ','extern gen_node *old_early;\n// entry: '),
+    ('shcgen','emit_node_code','  or_index_owner = OR_INDEX_BEGIN(node);\n','  if (node == old_early) { old_early = 0; return; }\n  or_index_owner = OR_INDEX_BEGIN(node);\n'),
+    # GEN_OLD_FAR 2: the same where y is a char or short on the stack
+    ('shcgen','try_evaluate_right_operand_first','// entry: ',"""static int old_short(gen_node *n) {
+  while (n->op == IL_CAST && n->child) n = n->child;
+  return old_setting("GEN_OLD_FAR") & 2 && n->op == IL_ID && n->lreg == 0 && n->symx > 0 && (n->type & 0xe0) == 0 && (n->type & 0xf8) <= 8;
+}
+// entry: """),
+    ('shcgen','try_evaluate_right_operand_first','  if (((node->desc->flags2 & 0x40) == 0) && (node->op != IL_ARG)) {\n','  if (((node->desc->flags2 & 0x40) == 0 || old_setting("GEN_OLD_FAR") & 1 && node->op >= IL_A_ADD && node->op <= IL_A_OR && (left->desc->value.type & 0x1f) == 9 && ((right->desc->value.type & 0x1f) == 1 || old_short(right))) && (node->op != IL_ARG)) {\n'),
+    ('shcgen','try_evaluate_right_operand_first','        right_regs = ea_register_mask(op);\n','        if (old_setting("GEN_OLD_FAR") & 1 && node->op >= IL_A_ADD && node->op <= IL_A_OR && (left->desc->value.type & 0x1f) == 9 && ((right_desc->value.type & 0x1f) == 1 || old_short(right))) op = &right_desc->value;\n        right_regs = ea_register_mask(op);\n'),
     ('shcgen','generate_operator_by_template','      right->desc->busy_regs = left_opnd->desc->busy_regs;\n','      right->desc->busy_regs = left_opnd->desc->busy_regs;\n      if (old_far(node,left_opnd,right)) right->desc->busy_regs &= ~1;\n'),
     ('shcgen','generate_operator_by_template',"\n  RIGHT_FIRST_DROP_PENDING();","\n  if (old_setting(\"GEN_OLD_TABLE\")) old_table(node);\n  RIGHT_FIRST_DROP_PENDING();"),
     # GEN_OLD_JUMPREG 32: nor does the one of a conditional branch
@@ -1411,7 +1466,7 @@ extern int old_tables;
      """LAB_0040dfd7:
   if (left_reg_handed_over) {""",
      """  if (node->parent && node->desc->usage != 0 && node->desc->tmpl && node->desc->tmpl->result == 3 && ((right->desc->value).type & 0x1f) != 1 &&
-      ((left->desc->value).type & 0x1f) != 1 && old_setting("GEN_OLD_VALUE") & (right->op == IL_CONST ? 2 : 1) &&
+      ((left->desc->value).type & 0x1f) != 1 && old_setting("GEN_OLD_VALUE") & (right->op == IL_CONST ? 2 : 1) && !(old_setting("GEN_OLD_VALUE") & 64 && node->parent->op == IL_ASTER && left->op == IL_ID && left->symx >= 0 && (right->op == IL_ASTER || right->op == IL_QUALIFY || right->op == IL_ID)) &&
       !(old_setting("GEN_OLD_VALUE") & (right->op == IL_CONST && left->op == IL_ID && (left->desc->value).base != 15 && (left->desc->value).base != 'l' ? 12 : 4) && node->parent->op == IL_ASSIGN)) {
     ea *from = left->desc->mem_ea;
     if (!from || !(from->type & 0x1f)) from = &left->desc->dest;

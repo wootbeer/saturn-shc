@@ -423,6 +423,19 @@ From Panzer Dragoon itself, tried on the library after that:
   Hitachi's library is slightly nearer with these three, with as many exact routines as before.
 - `add #-1,r2 / mov.b r1,@r2` isn't joined into `mov.b r1,@-r2`: 13 of 13 in the game (`PEP_AUTOINC` 2).
 
+**Routines that keep their variables on the stack** (more than 250 uses, so nothing gets a register) had rules of their own to show. All were found in the fifth episode of the game,
+whose largest routines, about 2,000 instructions each, are so; the library and Sega's programs stay as they are with every one of them.
+- A pointer from the stack goes into r0 when a field's offset and an index are added to it (`PEP_OLD_COPY` 32): `t->parts[i]` is `mov.l @(48,r15),r0 / ... / mov r0,r2 / add #108,r2 / add r2,r3`.
+  5.0 loads it into r2 and adds 108 there. Eleven places to none.
+- The value of an assignment isn't read back from the stack when it's used as an address (`GEN_OLD_VALUE` 64): `(b = part)->c = 6` stores b and goes on with the register. 104 to 3.
+- After `p->c = 1`, a small number for which r0 is needed, with p on the stack (`GEN_OLD_LAST` 1024): the next choice starts with r3 again, and a long number stored by the very next statement goes on from p's register.
+- After such a store, addresses that scratch registers hold are forgotten (2048), so `sounds[last].what = -1;` loads the table again, which then becomes a copy: `mov r1,r2 / add r2,r3 / mov #-1,r1 / mov.w r1,@r3`. 59 to none.
+- If p was still in a register from the statement before, the load goes into that same register (4096): `mov.w r3,@r2 / mov.l @(12,r15),r2 / mov #0,r0 / mov.b r0,@(2,r2)`.
+- A `short` or `char` on the stack is stored through r0; the register its value came from, if it's r3, counts as the one chosen last (8192).
+- `t->life -= n` with `life` too far off for a displacement and `n` a `short` or `char` on the stack (`GEN_OLD_FAR` 2): n is loaded first, through r0, `mov.w @(22,r15),r0 / mov r0,r2 / mov.w =0154,r0 / mov.w @(r0,r3),r1`.
+  5.0 has r0 taken already and makes n's address in a register. 34 to none. If `t` is on the stack as well it's still loaded before n (4).
+- The far jump from a `switch` to its jump table goes by r3 (8 of `GEN_OLD_SWITCH`), as the one to its comparisons does. All five in the game.
+
 These were found in the game. None makes Sega's library worse; the rules for tables and for joined blocks take it from 329 to 333 routines,
 and the later ones to 359.
 
@@ -496,9 +509,6 @@ the source instead (the cast below).
 These are habits of Panzer Dragoon's programmers. The next game's will be others, but the same differences matter.
 
 ## Open questions that Sega's programs answer in part
-- **A pointer from the stack goes into r0 when a field's offset and an index are added to it**: `t->parts[i]` with `t` on the stack is `mov.l @(48,r15),r0 / ... / mov r0,r2 / add #108,r2 / add r2,r3` in the
-  game, and ours loads it into r2 and adds 108 there. With an offset beyond 127 ours does the same as the game. Eleven places in the game, in three routines (the others are
-  `sub_0609544E` and `sub_06096EA8` of the third episode), and none of the other form. Worth most in `draw_060A3A4C` (2,024 instructions, .85).
 - **A routine with more than 250 uses loses its inlining too**: it is read again and only its expressions are worked on, so `#pragma inline` has no effect in it. Where the game's code is on the stack
   and yet has a helper's body in place, the helper was a macro.
 - **The lone jump of a `switch`'s last case.** `if (c) x; break; }` at the end: our rule keeps the `break` as a jump of its own that the `bf` goes to, `store / L: bra end / nop`, as
