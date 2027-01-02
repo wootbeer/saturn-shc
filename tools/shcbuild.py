@@ -133,7 +133,17 @@ static int old_turn(int index, int may) {
     if (op == OP_JMP) keep = old & 64;
     else if (last < (old_setting("ASM_OLD_WINDOW") ? old_setting("ASM_OLD_WINDOW") : 32) - 1 && op != OP_BRA && op != OP_BT && op != OP_BF && op != OP_BSR && op != OP_BT_S && op != OP_BF_S && op != OP_BSRF &&
              op != OP_BRAF && op != OP_JSR && op != OP_RTS && op != OP_RTE && op != OP_TRAPA && op != OP_B_ASM && op != OP_C_JMP) keep = old & 32;
-    if (old & 128) for (k = 0; k <= last; k++) if (g_pipeline_window[k].rec.op == OP_STC || g_pipeline_window[k].rec.op == OP_LDC) keep = 1;
+    /* ASM_OLD_STC: what comes after the last of them (1), and before the first (2), may still change places */
+    if (old & 128) for (k = 0; k <= last; k++) if (g_pipeline_window[k].rec.op == OP_STC || g_pipeline_window[k].rec.op == OP_LDC) {
+      int after = k, stc = old_setting("ASM_OLD_STC"), q;
+      for (q = k; q <= last; q++) if (g_pipeline_window[q].rec.op == OP_STC || g_pipeline_window[q].rec.op == OP_LDC) after = q;
+      if (!stc) { keep = 1; break; }
+      if (!(stc & 1)) after = last; if (!(stc & 2)) k = 0;
+      for (q = k; q < after; q++) add_pipeline_dependency_edge(q, q + 1);
+      for (q = 0; q < k; q++) add_pipeline_dependency_edge(q, k);
+      for (q = after + 1; q <= last; q++) add_pipeline_dependency_edge(after, q);
+      break;
+    }
     int whole = keep || old & 512;
     if (op == OP_BRA && old & 256 || old & 512) keep = 1;
     if (keep && !whole && old_setting("ASM_OLD_KEEP")) {
@@ -418,11 +428,12 @@ static int always_first(bblock *b) {
     ('shcgen','generate_assign_node','  if (needs_r0 != 0) {\n    right->desc->pref_regs = 1;\n','  if (needs_r0 != 0 && !(old_setting("GEN_OLD_R0") & 32)) {\n    right->desc->pref_regs = 1;\n'),
     ('shcgen','generate_operator_by_template','        iVar5 = operand_access_needs_r0(opnd_ea,left_opnd->type);\n        if (iVar5 != 0) {\n','        iVar5 = operand_access_needs_r0(opnd_ea,left_opnd->type);\n        if (iVar5 != 0 && !(old_setting("GEN_OLD_R0") & 64)) {\n'),
     # 2048: x |= n, x &= n, x ^= n start the choice of registers afresh, if x is reached by a pointer that is in memory itself: *t->p |= n
-    # 65536: and if x is an element of a table, t->m[i] |= n
+    # 65536: and if x is an element of a table, t->m[i] |= n; 131072: and if it is a short too far into a struct for an offset, n from 0 to 255
     ('shcgen','generate_statement_expression',"  initialize_node_descriptor_and_operand_slots(stmt);\n","""  initialize_node_descriptor_and_operand_slots(stmt);
   if (old_setting("GEN_OLD_PICK") & 8192 && (stmt->op == IL_A_AND || stmt->op == IL_A_XOR || stmt->op == IL_A_OR) && stmt->child->op == IL_QUALIFY && stmt->child->child->op == IL_ASTER && stmt->child->child->child->op == IL_ID && stmt->child->child->child->lreg == 0) g_last_chosen_reg = -1;
   if (old_setting("GEN_OLD_PICK") & 2048 && (stmt->op == IL_A_AND || stmt->op == IL_A_XOR || stmt->op == IL_A_OR) && stmt->child->op == IL_ASTER && (stmt->child->child->op == IL_QUALIFY || stmt->child->child->op == IL_ASTER)) g_last_chosen_reg = -1;
   if (old_setting("GEN_OLD_PICK") & 65536 && (stmt->op == IL_A_AND || stmt->op == IL_A_XOR || stmt->op == IL_A_OR) && stmt->child->op == IL_ASTER && (stmt->child->child->op == IL_ADD || stmt->child->child->op == IL_PLUS) && stmt->child->child->child && stmt->child->child->child->next && stmt->child->child->child->next->op != IL_CONST) g_last_chosen_reg = -1;
+  if (old_setting("GEN_OLD_PICK") & 131072 && (stmt->op == IL_A_AND || stmt->op == IL_A_XOR || stmt->op == IL_A_OR) && (stmt->child->type & 0xf8) == 8 && stmt->child->next && stmt->child->next->op == IL_CONST && (unsigned long)stmt->child->next->val < 256 && (stmt->child->op == IL_QUALIFY && stmt->child->val2 > 30 || stmt->child->op == IL_ASTER && (stmt->child->child->op == IL_ADD || stmt->child->child->op == IL_PLUS) && stmt->child->child->child && stmt->child->child->child->next && stmt->child->child->child->next->op == IL_CONST && (stmt->child->child->child->op == IL_QUALIFY ? stmt->child->child->child->val2 : 0) + (int)stmt->child->child->child->next->val > 30)) g_last_chosen_reg = -1;
 """),
     # GEN_OLD_LAST 256: `x->n++;`, `x->n -= 6;` with a char or short reached by r0: r0 counts as the register chosen last
     ('shcgen','generate_statement_expression','  emit_node_code(stmt);\n','  if (old_setting("GEN_OLD_LAST") & 256 && (stmt->type & 0xe0) == 0 && (stmt->type & 0xf8) <= 8 && stmt->op != IL_ASSIGN && stmt->child && (stmt->child->desc->value.type & 0x1f) == 9) g_last_chosen_reg = 0;\n  emit_node_code(stmt);\n'),
@@ -665,6 +676,8 @@ static void old_const_first(code_node *n) {"""),
   if ((rhs->op == IL_CONST) && (((rhs->type & 0xe0) == 0 || ((rhs->type & 0xf8) == 0x40)))) {
 """),
     ('shcmdl','is_immediate_operand',"    if (((op->type & 4) == 0) && (value == 0)) {","    if (((op->type & 4) == 0) && (value == 0) && !(op->op == IL_GE && op->child->next->op == IL_CONST && op->child->next->flag2 & 0x4000)) {"),
+    # MDL_OLD_IMM 1048576: 0 is put into the comparison of unsigned numbers too (i = 0; i < n); 2097152: only in the test a loop that was turned begins with
+    ('shcmdl','is_immediate_operand','  case IL_GE:\n    if (value == 0 && (op->type & 4) == 0','  case IL_GE:\n    if (value == 0 && (nth_operand(operand_no,op)->type & 0xe4) == 4 && (old_setting("MDL_OLD_IMM") & 1048576 || old_setting("MDL_OLD_IMM") & 2097152 && op->parent && op->parent->op == IL_IF)) return 1;\n    if (value == 0 && (op->type & 4) == 0'),
     # MDL_LEAVES, MDL_USES: how many different expressions a routine, and uses of them, may have; with more it isn't optimised at all.
     # Version 5.0's own limits: 2048 and 512
     ('shcmdl','new_leaf',"if (0x800 < g_leaf_count) {","if (0x800 < g_leaf_count || old_setting(\"MDL_LEAVES\") && old_setting(\"MDL_LEAVES\") < g_leaf_count) {"),

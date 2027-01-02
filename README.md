@@ -4,7 +4,7 @@ Hitachi's C compiler for the SH-2 (**SHC**), as it was in **1994**, for decompil
 behaves like it: a later version, SHC 5.0 Release 26 of 1998, changed rule by rule until its output is what the old one wrote.
 
 How near it is:
-- **Sega's library of 1994** (source and Hitachi's output are both known): 368 of 509 routines have the same code, 264 of them to the byte. SHC 5.0
+- **Sega's library of 1994** (source and Hitachi's output are both known): 369 of 509 routines have the same code, 266 of them to the byte. SHC 5.0
   unchanged gets about 43.
 - **Panzer Dragoon** (March 1995), where the C has to be written first: 290 of the first 378 routines.
 
@@ -89,6 +89,7 @@ SBL_DIR=/path/to/SEGALIB python3 tools/shcfit.py
 | `tools/shc.py` | C to assembly |
 | `tools/match.py` | your C against a game |
 | `tools/shcfit.py` | against Sega's library: the score |
+| `tools/sdkfit.py` | against Sega's sample programs: the same |
 | `tools/shctest.py` | which of Sega's routines are in a game |
 | `tools/sysrof.py`, `tools/sh2.py` | Hitachi's library files, SH-2 instructions |
 | `tests/` | small C with the assembly it should give |

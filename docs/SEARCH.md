@@ -58,9 +58,14 @@ Not found by anyone so far. What is known, partly from atolm's `docs/FINDING_THE
   PC in `C:\SHC` by someone who wrote it for Hitachi (HMSI). Small and with an earlier compiler than the libraries', but its output.
 - **Sega's finished sample programs are a second reference**, besides the library: C source and `.ABS` side by side, all with `/SP`, the speed option that games used and the library's
   `GFS`, `STM` and `DMA` don't. The stamps in the files (`C_SH` and a date) say when each part was compiled:
-  - June 1995 disc, `SATURN/SBL/HITACHI/SEGAGAME/SMP.ABS` and `SEGASMP/ABS`: **2 to 7 December 1994**. Of the 22 files found in them so far (111 routines) our settings for the library make
-    .86 of the code, those for Panzer Dragoon .85, 5.0 itself .56. So this is the compiler that the adapted one imitates.
+  - June 1995 disc, `SATURN/SBL/HITACHI/SEGAGAME/SMP.ABS` and `SEGASMP/ABS`: **2 to 7 December 1994**. `tools/sysrof.py` reads every source file's code out of them by name. How near our settings come is in
+    MEASURED.md. So this is the compiler that the adapted one imitates.
   - The Movie Tools disc (L17-1000, 31 October 1995), `CINEPAK/SBL/SEGASMP/CPK`: 27 October 1995. There it's the other way round: 5.0 makes .75, the settings of 1994 .54. Hitachi changed
     the code it makes between the two dates; a compiler of late 1995 would be of less use for a game of 1994 than these settings.
+- **A lead: a complete copy of Ver. 2.0D exists.** Susurrous wrote on SegaXtreme on 30 October 2026 that they had recovered 2.0D and 5.0 Release 31, and were still looking for 3.x
+  to 4.x for Panzer Dragoon Saga ([the thread](https://segaxtreme.net/threads/wtb-e7000pc-and-sh2-pod-for-sega-saturn-sophia.24271/post-201602)). Not seen by us, and not public as far
+  as a search shows. For games of 1994 and 1995 it is the nearest known. The manual of 2.0 has no `cpu` and no `speed`, which Sega used in 1994, so either 2.0D has them or the
+  compiler we imitate lies between it and 3.0B. To tell: whether `SHC.EXE` takes `/cpu=7600 /speed`, and what it makes of SBL's source (`tools/shcfit.py`).
+- Also looked at, no Hitachi compiler: Sega's developer disc of November 1996 (PSY-Q's `ASMSH.EXE` and GNU tools only; the archives inside it weren't all opened).
 - Also looked at, no Hitachi compiler: the SGL Tool Kits (L15-1000, April 1995; L15-1001, April 1996), the Graphic and Sound Tools for Macintosh (N16-1000), the Developer's Documentation
   (A19-1000, 1996) and the Developer Tool Kit (L21-1000, September 1997). They come with GCC. The last one's manual asks for "SHC Ver. 3.0G or later", bought from Hitachi.

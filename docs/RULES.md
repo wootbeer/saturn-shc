@@ -181,6 +181,11 @@ From Sega's library:
 - **Not a rule, but the C**: a pointer in a saved register though no call comes while it's used (`mov.l =drawn,r13`) is a variable that's copied to another
   one, say `Drawn *e = d;` in a macro. The two are merged, and merged ones never get r4 to r7; 5.0 does the same. Giving saved registers to all
   constants of some weight instead looked right in one routine and was wrong in another.
+- **`i = 0; i < n`** with both unsigned: the 0 that i starts with is put into the loop's first test (`mov r4,r3 / cmp/hs r6,r3`, 1048576 of
+  `MDL_OLD_IMM`), as for signed ones. 5.0 compares i itself. From Sega's own programs.
+- **Two equal masks in a row** stay two: `and #15,r0 / and #15,r0` in `set_imask(get_imask())` (`PEP_SKIP` 2, so 14 in all). 5.0 makes one of them.
+- **Around `ldc`** the scheduler leaves the instructions as they are, but only up to the last `ldc` or `stc` of the block: what comes after it changes places as
+  anywhere else (`ASM_OLD_STC=1`). From Sega's own programs.
 - **`x & 128`** with a 32-bit x is `tst #128,r0`, and the 128 isn't kept in a register (`MDL_OLD_IMM` 128); 5.0 does so only up to 127.
 - **Slots** (`PEP_OLD_SLOT`, 1 and 4): nothing from behind the `if` is put into the slot of its `bt.s` or `bf.s`, and no store through `gbr` into the slot of a jump.
 - `x &= c` and `x |= c` on a field out of reach load the constant first and then the r0 of `@(r0,rN)` (`PEP_OLD_CONST=3`): 27 of 28 in
@@ -230,7 +235,9 @@ From Sega's library:
   library has the opposite, so it is in the profile `panzer`.
 - **`x > -1`** becomes `x >= 0`, and that 0 is a constant like any other (`MDL_OLD_GT=1`): where a register holds 0 it is `cmp/ge r12,r3`. A written
   `x >= 0` is always `cmp/pz`. So the two can be told apart in the code. From the game's weapons, in every program that has them.
-- **After a `? :` or an `if`**, what the condition left in the scratch registers isn't used again by the second value (`GEN_OLD_SPLIT=1`).
+- **After a `? :` or an `if`**, what the condition left in the scratch registers isn't used again by the second value (`GEN_OLD_SPLIT=3`: 1 for
+  `? :`, 2 for `if`): `bf L / ... / L: mov.l =limit,r2` loads the number again. The `if` is from Sega's own programs of December 1994, where the source is
+  certain; the library has no case against it.
 - **`switch`** (`GEN_OLD_SWITCH=1`): the comparisons stand behind the cases, with a jump to them in front.
 - **`switch` over a known number** (`MDL_OLD_SWITCH=1`, `GEN_OLD_SWITCH` 32), as in an inlined routine that is called with a constant: only the case
   that is reached is written, without a comparison. The numbers in the other cases are still counted when registers are given out, and may keep one
@@ -265,6 +272,9 @@ From Sega's library:
   chosen (`GEN_OLD_PICK` 16384); 5.0 always takes r1. 11 of 11 in the game, never r1. A plain number keeps r1: `mov #90,r1 / mov.b @(r0,r1),r0`.
 - **`table[i] |= n`** (also `&=`, `^=`) with a variable index: the element's address goes to r3 whatever was used last (`GEN_OLD_PICK` 65536), as if no
   register had been chosen before it. 10 of 10 in the game; the library has no case.
+- **`x->m &= n`** (also `|=`, `^=`) with a short m that is out of reach of `@(n,rN)` and n from 0 to 255: the address goes to r3 whatever was used last
+  (`GEN_OLD_PICK` 131072). From Sega's own programs. With a mask such as `~4`, which can't be done in r0, the registers take turns as usual: 9 routines of the
+  game say so.
 - **A 32-bit product by a constant** is `mul.l`, also of a short (`GEN_MUL_L=13`). `muls.w` with a constant is always a 16-bit one, such as the index of an
   array of structs or any product cast to a short: an `exts.w` follows it.
 - **`(x >> 20) + 16`**: a number added to a long shifted right by 16 to 23 goes to another scratch register, `exts.w r3,r2 / add #16,r2`
@@ -327,7 +337,7 @@ From Sega's library:
   it goes, and the jump's slot stays empty (8 of `PEP_OLD_SLOT=61`). Where the last of the block is `add #n,r0`, it goes into the slot of its `bra`.
   That is so for a constant from the pool. For a short one (`mov #32,r0`) the instruction before the jump goes into the slot after all (16).
 - Two passes of the peephole stage didn't exist yet: the one that puts a copy into the operation after it, and the one that loads what
-  is compared into r0 (`PEP_SKIP=12`; the second makes little difference, so it is less sure).
+  is compared into r0 (`PEP_SKIP` 12; the second makes little difference, so it is less sure).
 - `ASM_SPECREG=1` isn't a difference of the old compiler but the way around a bug in 5.0 Release 26, Hitachi's own program included: it
   can read the result of a multiplication (`sts macl,r0`) before the `mul.l`. The game never does.
 - Of the arcade's rules: `MDL_LOOP_INV=27`, `GEN_MEM_INDEX=1`, `MDL_ARG_CONST=3`, `PEP_AUTOINC=3`, `GEN_R0VAR=1`, `MDL_TEST_REPLACE=1`, `MDL_MASK_AND=1`.

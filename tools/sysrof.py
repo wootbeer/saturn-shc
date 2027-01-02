@@ -23,24 +23,29 @@ def records(b):
 def load(path):
     out=[]
     for r in records(open(path,'rb').read()):
-        name=tool=''; S=[]; I=[]; E=[]; L=[]; cur=0
+        name=tool=''; S=[]; I=[]; E=[]; L=[]; B=[]; cur=u=0; units={}
         for t,d in r:
-            if t==6: n=d[7]; name=d[8:8+n].decode('latin1'); k=8+n; tool=d[k+1:k+1+d[k]].decode('latin1')+' '+d[k+1+d[k]:].decode('latin1')
-            elif t==8: n=d[14]; S.append((d[15:15+n].decode('latin1'),bytearray(int.from_bytes(d[5:9],'big'))))
+            if t==6:                        # a linked program has one of these for each file in it
+                if S: out.append(Module(name,tool,S,I,E,L))
+                if name: u+=1; units[u-1]=S,B,L
+                S=[]; I=[]; E=[]; L=[]; B=[]
+                n=d[7]; name=d[8:8+n].decode('latin1'); k=8+n; tool=d[k+1:k+1+d[k]].decode('latin1')+' '+d[k+1+d[k]:].decode('latin1')
+            elif t==8: k=16 if d[14]==255 else 14; n=d[k]; S.append((d[k+1:k+1+n].decode('latin1'),bytearray(int.from_bytes(d[5:9],'big')))); B.append(int.from_bytes(d[1:5],'big'))     # a linked program's has an address
             elif t==0xc:
                 p=0
                 while p<len(d): n=d[p+1]; I.append(d[p+2:p+2+n].decode('latin1')); p+=2+n
             elif t==0x14:
                 p=0
                 while p<len(d): n=d[p+7]; E.append((d[p]<<8|d[p+1],int.from_bytes(d[p+3:p+7],'big'),d[p+8:p+8+n].decode('latin1'))); p+=8+n
-            elif t==0x1a: cur=d[2]<<8|d[3]
-            elif t==0x1c: a=int.from_bytes(d[1:5],'big'); n=d[5]; S[cur][1][a:a+n]=d[6:6+n]
+            elif t==0x1a:
+                cur=d[2]<<8|d[3]; units[u]=S,B,L; S_,B_,L_=units[d[0]<<8|d[1]]
+            elif t==0x1c: a=int.from_bytes(d[1:5],'big')-B_[cur]; n=d[5]; S_[cur][1][a:a+n]=d[6:6+n]
             elif t==0x20:
                 p=0
                 while p<len(d):
                     a=int.from_bytes(d[p+1:p+5],'big')
-                    if d[p+7]==4: L.append(Reloc(cur,a,d[p+8]==2,d[p+9]<<8|d[p+10])); p+=12
-                    elif d[p+7]==0xb and d[p+12]==4: S[cur][1][a:a+4]=d[p+13:p+17]; L.append(Reloc(cur,a,False,d[p+8]<<8|d[p+9])); p+=19     # ASMSH
+                    if d[p+7]==4: L_.append(Reloc(cur,a,d[p+8]==2,d[p+9]<<8|d[p+10])); p+=12
+                    elif d[p+7]==0xb and d[p+12]==4: S_[cur][1][a:a+4]=d[p+13:p+17]; L_.append(Reloc(cur,a,False,d[p+8]<<8|d[p+9])); p+=19     # ASMSH
                     else: raise ValueError('relocation '+d[p:p+24].hex(' '))
         out.append(Module(name,tool,S,I,E,L))
     return out
