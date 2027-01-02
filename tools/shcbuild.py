@@ -671,8 +671,8 @@ static void old_const_first(code_node *n) {"""),
     ('shcmdl','reassociate_expression','  parent_op = expr->parent->op;\n','  parent_op = expr->parent->op;\n  if (expr->op == IL_ADD && expr->flag2 & 0x1000 && parent_op == IL_ASSIGN && old_setting("MDL_OLD_IV") & 196608 && (expr->child->op != IL_CONST || expr->child->val == 0)) return expr;\n'),
     ('shcmdl','is_immediate_operand','  result = 0;\n  switch(op->op) {\n','  result = 0;\n  if (op->op == IL_ADD && op->flag2 & 0x1000 && value == 0 && op->parent && op->parent->op == IL_ASSIGN && old_setting("MDL_OLD_IV") & 196608) return 0;\n  switch(op->op) {\n'),
     ('shcmdl','simplify_add','  is_const = is_const_value(node->child,0,node->type);\n','  if (node->flag2 & 0x1000 && node->parent && node->parent->op == IL_ASSIGN && old_setting("MDL_OLD_IV") & 196608) return node;\n  is_const = is_const_value(node->child,0,node->type);\n'),
-    # MDL_OLD_GT=1: `x > -1` becomes `x >= 0`, and that 0 is a constant like any other: with a 0 in a register it's `cmp/ge`, not `cmp/pz`
-    ('shcmdl','simplify_relational',"  if ((rhs->op == IL_CONST) && (((rhs->type & 0xe0) == 0 || ((rhs->type & 0xf8) == 0x40)))) {\n","""  if (old_setting("MDL_OLD_GT") && node->op == IL_GT && (node->type & 4) == 0 && rhs->op == IL_CONST && (rhs->type & 0xe4) == 0 && rhs->val == -1) {
+    # MDL_OLD_GT=1 (2: not in a loop's test): `x > -1` becomes `x >= 0`, and that 0 is a constant like any other: with a 0 in a register it's `cmp/ge`, not `cmp/pz`
+    ('shcmdl','simplify_relational',"  if ((rhs->op == IL_CONST) && (((rhs->type & 0xe0) == 0 || ((rhs->type & 0xf8) == 0x40)))) {\n","""  if (old_setting("MDL_OLD_GT") && node->op == IL_GT && (node->type & 4) == 0 && rhs->op == IL_CONST && (rhs->type & 0xe4) == 0 && rhs->val == -1 && !(old_setting("MDL_OLD_GT") & 2 && node->parent && (node->parent->op == IL_FOR || node->parent->op == IL_WHILE || node->parent->op == IL_DO))) {
     node->op = IL_GE; rhs->val = 0; rhs->flag2 |= 0x4000;
   }
   if ((rhs->op == IL_CONST) && (((rhs->type & 0xe0) == 0 || ((rhs->type & 0xf8) == 0x40)))) {
@@ -680,6 +680,10 @@ static void old_const_first(code_node *n) {"""),
     ('shcmdl','is_immediate_operand',"    if (((op->type & 4) == 0) && (value == 0)) {","    if (((op->type & 4) == 0) && (value == 0) && !(op->op == IL_GE && op->child->next->op == IL_CONST && op->child->next->flag2 & 0x4000)) {"),
     # MDL_OLD_IMM 1048576: 0 is put into the comparison of unsigned numbers too (i = 0; i < n); 2097152: only in the test a loop that was turned begins with
     ('shcmdl','is_immediate_operand','  case IL_GE:\n    if (value == 0 && (op->type & 4) == 0','  case IL_GE:\n    if (value == 0 && (nth_operand(operand_no,op)->type & 0xe4) == 4 && (old_setting("MDL_OLD_IMM") & 1048576 || old_setting("MDL_OLD_IMM") & 2097152 && op->parent && op->parent->op == IL_IF)) return 1;\n    if (value == 0 && (op->type & 4) == 0'),
+    # MDL_OLD_TEST: the test of a loop that is made over to its stepped address is not looked at for numbers too large for their type:
+    # with `i > -1` and an index of a byte the end is `table + 0xf4`. 1: signs, 2: sizes
+    ('shcmdl','fold_and_check_overflow','    fold_constants(node);\n    return result;\n','    fold_constants(node);\n    if (old_setting("MDL_OLD_TEST") & 1) return 0;\n    return result;\n'),
+    ('shcmdl','fold_and_check_overflow','    if (result != 0) {\n      free_tree(piVar1);','    if (old_setting("MDL_OLD_TEST") & 2) result = 0;\n    if (result != 0) {\n      free_tree(piVar1);'),
     # MDL_LEAVES, MDL_USES: how many different expressions a routine, and uses of them, may have; with more it isn't optimised at all.
     # Version 5.0's own limits: 2048 and 512
     ('shcmdl','new_leaf',"if (0x800 < g_leaf_count) {","if (0x800 < g_leaf_count || old_setting(\"MDL_LEAVES\") && old_setting(\"MDL_LEAVES\") < g_leaf_count) {"),
@@ -1002,7 +1006,8 @@ static int old_takes_place(il_node *n) {
       }
     }
     if (((lp->repet != 0) || ((lp->flag & 0x8000) != 0)) && ((lp->flag & 0x1000) == 0)) {"""),
-    ('shcmdl','convert_for_loops_to_do','((lp->flag & 0x1000) == 0)) {','((lp->flag & 0x1000) == 0) && !(old_setting("MDL_OLD_DOWN") & 4 && lp->repet == 0 && lp->node->flag2 & 0x2000 && lp->node->op != IL_DO) && !(lp->node->flag2 & 0x1000 && lp->repet > 1 && lp->node->op == IL_FOR && lp->node->child->next->next->next->op != IL_GE)) {'),
+    # MDL_OLD_DOWN 256: `i > -1` counts as `i >= 0`, no jump to the test; where the test became `p > table - 12` the jump stays
+    ('shcmdl','convert_for_loops_to_do','((lp->flag & 0x1000) == 0)) {','((lp->flag & 0x1000) == 0) && !(old_setting("MDL_OLD_DOWN") & 4 && lp->repet == 0 && lp->node->flag2 & 0x2000 && lp->node->op != IL_DO) && !(lp->node->flag2 & 0x1000 && lp->repet > 1 && lp->node->op == IL_FOR && lp->node->child->next->next->next->op != IL_GE && !(old_setting("MDL_OLD_DOWN") & 256 && lp->node->child->next->next->next->op == IL_GT && lp->node->child->next->next->next->child->next->op == IL_CONST && lp->node->child->next->next->next->child->next->val == -1)) && !(old_setting("MDL_OLD_DOWN") & 256 && lp->node->op == IL_FOR && lp->node->child->next->next->next->op == IL_GT && (lp->node->child->next->next->next->child->type & 0xe0) == 0x40)) {'),
     # GEN_OLD_MUL=1: x * (2^l + 2^h) is (x << l) + (x << h), not (x + (x << (h - l))) << l
     ("shcgen", "expand_multiply_by_constant",
      """  cost = 1;
@@ -1023,6 +1028,8 @@ static int old_takes_place(il_node *n) {
   }
   cost = 1;
   run_length = count_leading_bits_equal(multiplier,0x20,0);"""),
+    # GEN_OLD_HELD: a number to be stored that r0 happens to hold, as the offset in @(r0,rN), isn't stored from r0
+    ('shcgen','prepare_constant_node','  position = operand_position(node);\n','  position = operand_position(node);\n  if (reg == 0 && old_setting("GEN_OLD_HELD") & 1 && parent->op == IL_ASSIGN && position == 2 && (node->type & 0xe0) == 0 && (node->type & 0x18) >= 0x10) { g_content_hit = iVar2; return; }\n'),
     # GEN_OLD_MEMBER=1: p->m |= 1 with m far away: r0 isn't the index when the operation wants it for itself
     ("shcgen", "prepare_member_node",
      """       (((parent_op != IL_ASSIGN && ((""",

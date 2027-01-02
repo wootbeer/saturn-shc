@@ -238,6 +238,13 @@ From Sega's library:
   library has the opposite, so it is in the profile `panzer`.
 - **`x > -1`** becomes `x >= 0`, and that 0 is a constant like any other (`MDL_OLD_GT=1`): where a register holds 0 it is `cmp/ge r12,r3`. A written
   `x >= 0` is always `cmp/pz`. So the two can be told apart in the code. From the game's weapons, in every program that has them.
+  Not in a loop's own test (`MDL_OLD_GT` 2): `for (i = n - 1; i > -1; i--)` stays `>` there, and ends with `cmp/gt`. Such a loop counts as one with
+  `i >= 0` otherwise, so there is no jump to its test (`MDL_OLD_DOWN` 256).
+- **A fault of the old compiler: a loop's end isn't checked against the type of its index** (`MDL_OLD_TEST=1`). When a stepped address takes the counter's place in the test,
+  `i > -1` over a table of 12 bytes each becomes `p > table + -12`. The offset has the type of the index, and for a table of up to 255 bytes that is an unsigned char: -12 turns into +244.
+  The loop then compares with an address beyond where it starts, and **never runs**. 5.0 sees that the number doesn't fit and keeps the counter. Two routines of Panzer Dragoon's fifth episode,
+  `step_060AD5C0` and `step_060ADDCA`, draw four rows of scenery each with the same lines of C; the third row has the table of 168 bytes, its end is `table + 0xf4`, and it was never on the
+  screen. In source for the old compiler, write `i >= 0`.
 - **After a `? :` or an `if`**, what the condition left in the scratch registers isn't used again by the second value (`GEN_OLD_SPLIT=3`: 1 for
   `? :`, 2 for `if`): `bf L / ... / L: mov.l =limit,r2` loads the number again. The `if` is from Sega's own programs of December 1994, where the source is
   certain; the library has no case against it.
@@ -405,6 +412,10 @@ From Panzer Dragoon itself, tried on the library after that:
 - `x->n++;` or `x->n -= 6;` as a statement, with a `char` or `short` that is reached by `@(r0,rN)`: r0 counts as the register chosen last, so the
   value goes to r3, whatever came before (`GEN_OLD_LAST` 256). It showed most at a `case` that the one before runs into, and looked like a rule
   about labels first; as that it spoiled ten routines that were right.
+- **A number to be stored isn't taken from r0** when r0 only happens to hold it, as the offset in `@(r0,rN)` (`GEN_OLD_HELD=1`): `t->left = 100` right after something was stored at
+  offset 100. The game has `mov r0,r3 / mov.l r0,@(36,r14)`, the number on its way to r3 as anywhere else, and what follows isn't shared with the other cases of the `switch`. 5.0 stores r0
+  and is done. For int and long only. Seen once, in an explosion of 937 instructions that is the same but for this (`step_060A5CA8`, .96 to the same code); the library and Sega's programs don't
+  care.
 - The same holds inside a condition, `if (--x->n <= 0)` (`GEN_OLD_LAST` 512), and the register kept for the jump counts then: value in r3, the next one
   in r2. Not when the comparison needs a register for a constant, `if (++x->n >= 16)`: there it goes on in turn (59 against 1).
   Hitachi's library is slightly nearer with these three, with as many exact routines as before.
