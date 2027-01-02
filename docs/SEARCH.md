@@ -56,3 +56,11 @@ Not found by anyone so far. What is known, partly from atolm's `docs/FINDING_THE
 - `SHERRY.EXE` (32X kit, May and June 1994) is called a C compiler on retroreversing.com. It is an SH assembler and simulator of 1993.
 - The 32X kit's `HITACHI/TUTORIAL/SH7030/HITACHI/TEST.LST` (8 February 1994) is a listing by "SH SERIES C Compiler (Ver. 1.0)", made on a
   PC in `C:\SHC` by someone who wrote it for Hitachi (HMSI). Small and with an earlier compiler than the libraries', but its output.
+- **Sega's finished sample programs are a second reference**, besides the library: C source and `.ABS` side by side, all with `/SP`, the speed option that games used and the library's
+  `GFS`, `STM` and `DMA` don't. The stamps in the files (`C_SH` and a date) say when each part was compiled:
+  - June 1995 disc, `SATURN/SBL/HITACHI/SEGAGAME/SMP.ABS` and `SEGASMP/ABS`: **2 to 7 December 1994**. Of the 22 files found in them so far (111 routines) our settings for the library make
+    .86 of the code, those for Panzer Dragoon .85, 5.0 itself .56. So this is the compiler that the adapted one imitates.
+  - The Movie Tools disc (L17-1000, 31 October 1995), `CINEPAK/SBL/SEGASMP/CPK`: 27 October 1995. There it's the other way round: 5.0 makes .75, the settings of 1994 .54. Hitachi changed
+    the code it makes between the two dates; a compiler of late 1995 would be of less use for a game of 1994 than these settings.
+- Also looked at, no Hitachi compiler: the SGL Tool Kits (L15-1000, April 1995; L15-1001, April 1996), the Graphic and Sound Tools for Macintosh (N16-1000), the Developer's Documentation
+  (A19-1000, 1996) and the Developer Tool Kit (L21-1000, September 1997). They come with GCC. The last one's manual asks for "SHC Ver. 3.0G or later", bought from Hitachi.
