@@ -80,5 +80,5 @@ The same disc has Sega's sample programs of December 1994, source and finished p
 None of them cost the game anything; the five brought one routine to the byte.
 
 ## A game
-Panzer Dragoon's main program, 591 routines written in C so far: 435 have the game's code, 321 of them to the byte (January 2027). All its programs together: 2,092 routines in C,
+Panzer Dragoon's main program, 591 routines written in C so far: 435 have the game's code, 321 of them to the byte (January 2027). All its programs together: 2,094 routines in C,
 1,478 with the game's code, 1,070 to the byte. Most of those that come right at once with a new rule differed in where constants had landed: their C was already done.

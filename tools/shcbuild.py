@@ -1252,10 +1252,19 @@ choose_move_entry_register
     ('shcgen','choose_call_registers','// entry: ','extern int old_callee;\n// entry: '),
     ('shcgen','choose_call_registers',"g_last_chosen_reg = -1;\n    reg = choose_general_register(1,0,'\\0');","g_last_chosen_reg = -1;\n    old_callee = 1; reg = choose_general_register(1,0,'\\0'); old_callee = 0;"),
     ('shcgen','generate_statement_expression','// entry: ','extern int old_tables;\n// entry: '),
-    # GEN_OLD_POST: `v = x++` on a variable whose address has no register is v = (x = x + 1) - 1, and the address is loaded again for the store
+    # GEN_OLD_POST: 1: `v = x++` on a variable whose address has no register is v = (x = x + 1) - 1, and the address is loaded again for the store;
+    # 2: so is `x |= 1` (&=, ^=) on a global, when a number stands on the right
     ('shcgen','generate_statement_expression','// entry: ',"""static gen_node *old_node(il_op op, gen_node *like) {
   gen_node *n = alloc_gen_node(op), *next = n->next;
   *n = *like; n->op = op; n->child = n->next = n->parent = 0; n->desc = 0; n->symx = 0; n->lreg = 0; n->val = n->val2 = n->val3 = 0;
+  return n;
+}
+static gen_node *old_place(gen_node *c) {
+  gen_node *n, *k, *last = 0;
+  if (!(c->op == IL_ID && c->lreg == 0 && c->symx > 0 && !c->child) && !(c->op == IL_QUALIFY && c->child && c->child->op == IL_ID && c->lreg == 0)) return 0;
+  n = old_node(c->op, c); n->symx = c->symx; n->val = c->val; n->val2 = c->val2; n->val3 = c->val3;
+  if (c->op == IL_ID && g_symbol_table[c->symx + 0xb6].sclass >= 5 && g_symbol_table[c->symx + 0xb6].sclass <= 8) return 0;
+  if (c->child) { if ((k = old_place(c->child)) == 0) return 0; prepend_operand(n, k); }
   return n;
 }
 static void old_post(gen_node *node, int top) {
@@ -1272,6 +1281,16 @@ static void old_post(gen_node *node, int top) {
     prepend_operand(a, sum); prepend_operand(a, c);
     node->op = IL_ADD; node->val = 0; node->child = 0;
     prepend_operand(node, back); prepend_operand(node, a);
+  }
+  if (old_setting("GEN_OLD_POST") & 2 && (node->op == IL_A_OR || node->op == IL_A_AND || node->op == IL_A_XOR) && c && c->next && c->next->op == IL_CONST && (node->type & 0xe0) == 0 && (node->type & 0x18) != 0x10) {
+    gen_node *by = c->next, *sum, *from;
+    from = old_place(c);
+    if (!from) return;
+    sum = old_node(node->op == IL_A_OR ? IL_B_OR : node->op == IL_A_AND ? IL_B_AND : IL_B_XOR, node);
+    c->next = 0;
+    prepend_operand(sum, by); prepend_operand(sum, from);
+    node->op = IL_ASSIGN; node->child = 0;
+    prepend_operand(node, sum); prepend_operand(node, c);
   }
 }
 // entry: """),

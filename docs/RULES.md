@@ -263,6 +263,8 @@ From Sega's library:
   for, and is loaded again for the store, `mov.l =x,r4 / mov.w @r4,r4 / add #1,r4 / mov.l =x,r3 / mov.w r4,@r3 / add #-1,r4`. 5.0 loads it once. All 88 places in the
   game where the address got no register are so, in routines that use the variable several times over; where it got one, and in a plain `x++;`, it's loaded once.
   13 routines came nearer, none went away (`step_060AC340` .95 to .99). The library has no such place.
+- **`x |= n` on a global whose address has no register** (`GEN_OLD_POST` 2; `&=` and `^=` too) goes the same way: `mov.l =x,r0 / mov.w @r0,r0 / or #1,r0 / mov.l =x,r3 / mov.w r0,@r3`, the address
+  loaded twice. Not for a variable on the stack: there the library has the plain form (`SPR_3SetDrawSpeed`). Only two places of the game show it, both in `step_0609530C`; nothing else changes with it.
 - **Variables in memory** are read again more often: at the last use, into another register (`GEN_OLD_RELOAD=1`), and as the value of an
   assignment to them (`GEN_OLD_VALUE=59`; but in `a = b = 1` with globals the register is used again). In `x->a = x->b = 1` with shorts
   or chars the constant is copied to a second register, not read back (`PEP_OLD_COPY` 8), but a short that is wanted in r0, such as a divisor in `t->wait = 40; x = y / t->wait;`, is
@@ -494,6 +496,11 @@ the source instead (the cast below).
 These are habits of Panzer Dragoon's programmers. The next game's will be others, but the same differences matter.
 
 ## Open questions that Sega's programs answer in part
+- **A pointer from the stack goes into r0 when a field's offset and an index are added to it**: `t->parts[i]` with `t` on the stack is `mov.l @(48,r15),r0 / ... / mov r0,r2 / add #108,r2 / add r2,r3` in the
+  game, and ours loads it into r2 and adds 108 there. With an offset beyond 127 ours does the same as the game. Eleven places in the game, in three routines (the others are
+  `sub_0609544E` and `sub_06096EA8` of the third episode), and none of the other form. Worth most in `draw_060A3A4C` (2,024 instructions, .85).
+- **A routine with more than 250 uses loses its inlining too**: it is read again and only its expressions are worked on, so `#pragma inline` has no effect in it. Where the game's code is on the stack
+  and yet has a helper's body in place, the helper was a macro.
 - **The lone jump of a `switch`'s last case.** `if (c) x; break; }` at the end: our rule keeps the `break` as a jump of its own that the `bf` goes to, `store / L: bra end / nop`, as
   14 routines of the game have it. `SMG2_Enemy4Set` and `SMLN_LineScrollAct` are written that way too and have `bf end / ... / bra end / store`. In `SMLC_PlayerAct`, `if (a) { ...; if (b) x; } break; }`,
   the outer branch goes to the end and the inner one to the lone jump. In the game's C the first form has been written with the `break` inside the braces, which may not be how it was.
