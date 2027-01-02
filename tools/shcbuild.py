@@ -463,6 +463,8 @@ static int always_first(bblock *b) {
     # 2: nor then
     ('shcmdl','unroll_loop_by_four','  if ((lp->repet != 0) && (','  if (!(old_setting("MDL_OLD_FOUR") & 2) && (lp->repet != 0) && ('),
     ('shcmdl','unroll_loop_by_four','            if (op != IL_NE) {','            if (op != IL_NE && !old_setting("MDL_OLD_FOUR")) {'),
+    # MDL_OLD_COUNT: the rounds of a loop aren't counted if its counter is 1: an unsigned short, 2: a short, 4: an unsigned char, 8: a char
+    ('shcmdl','compute_loop_trip_counts','        find_loop_induction_in_block(block);\n','        int kind = (lhs_op == IL_CAST ? test->child->child : test->child)->type & 0xfc;\n        if (old_setting("MDL_OLD_COUNT") & (kind == 0xc ? 1 : kind == 8 ? 2 : kind == 4 ? 4 : kind == 0 ? 8 : 0)) return;\n        find_loop_induction_in_block(block);\n'),
     # MDL_OLD_DO=1: a `do ... while` of a known number of rounds is written out twice or three times too, not only a `for`; 5.0 can, but never gets there
     ('shcmdl','unroll_counted_loops','  if (lp->start->bn_next != lp->exit) goto LAB_00411c4f;','  if (lp->start->bn_next != lp->exit && !(old_setting("MDL_OLD_DO") && lp->start == lp->exit && lp->node->op == IL_DO)) goto LAB_00411c4f;'),
     ('shcmdl','find_loop_induction',"""  if ((((node->cmnexp != (il_node *)0x0) && (du = node->cmnexp->duptr, du != (dutbl *)0x0)) &&

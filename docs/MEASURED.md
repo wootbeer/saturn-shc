@@ -53,6 +53,7 @@ weighted by length. "Same code": the bytes can still differ, where a literal is 
 | + rules since then from the game, the last of them: no narrower operation below a conversion | 0.890 | 361 | 251 |
 | + the game's rules up to January 2027 | 0.897 | 368 | 264 |
 | + five from Sega's own programs (below) | 0.898 | 369 | 266 |
+| + counters narrower than an int aren't counted | 0.898 | 371 | 270 |
 
 The row "loads through `@(r0,rn)`" has 3 fewer because it's counted better: since then "same code" also wants every jump to go to the same instruction. The rows
 above may each be a few too high; "same bytes" never was.
@@ -74,8 +75,9 @@ The same disc has Sega's sample programs of December 1994, source and finished p
 | 5.0 as it is | 0.536 | 10 |
 | the game's settings before these programs were used | 0.903 | 104 |
 | + equal masks kept, 0 in an unsigned loop's first test, r3 for `x->m &= n`, no memory behind an `if`, the scheduler free behind `ldc` | 0.912 | 117 |
+| + counters narrower than an int aren't counted | 0.937 | 125 |
 
-The five cost the game nothing and brought one routine to the byte.
+None of them cost the game anything; the five brought one routine to the byte.
 
 ## A game
 Panzer Dragoon's main program, 591 routines written in C so far: 435 have the game's code, 321 of them to the byte (January 2027). All its programs together: 2,088 routines in C,

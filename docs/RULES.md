@@ -96,6 +96,9 @@ From Sega's library:
   then builds its tables of loops anew, which forgets it, and the test and the jump to it stay. The old one takes them away, so the counter's values come in as
   constants: `for (k = 1; k < 4; k++)` over a table of pointers loads 4, 8 and 12 (`step_060A2F34`, .83 without and .90 with it). There isn't one loop in
   the whole game that runs once after being written out. A `goto` elsewhere in the routine, such as the one an inlined `return` becomes, makes no difference.
+- **Only loops with an `int` or `long` counter are written out** (`MDL_OLD_COUNT=15`: 1 unsigned short, 2 short, 4 unsigned char, 8 char): with a narrower one the old compiler
+  doesn't count the rounds. So a loop of six short statements and eight rounds that stands there once had such a counter. From Sega's own programs, whose counters are often
+  `Uint16`: .912 to .937 of their code; four more of the library's routines to the byte. One loop of Panzer Dragoon's C has such a counter so far, and it isn't written out either way.
 - **`do ... while` is written out too** (`MDL_OLD_DO=1`). 5.0 has the code for it but never gets there: it looks for a loop's start value at the test, where
   a `do` shows only its step. The old one counted those rounds as well, and wrote the loop out two or three times by the rule above, not four times, and
   not if the counter is a `short`. It is how a loop without a jump to its test is told from a `for`: `i = 9; do { ... } while (--i >= 0);` is written
@@ -478,3 +481,12 @@ the source instead (the cast below).
 - Try one flat array for two vectors in a struct, `long path[6];`, where a copy from one to the other keeps one address register.
 
 These are habits of Panzer Dragoon's programmers. The next game's will be others, but the same differences matter.
+
+## Open questions that Sega's programs answer in part
+- **The lone jump of a `switch`'s last case.** `if (c) x; break; }` at the end: our rule keeps the `break` as a jump of its own that the `bf` goes to, `store / L: bra end / nop`, as
+  14 routines of the game have it. `SMG2_Enemy4Set` and `SMLN_LineScrollAct` are written that way too and have `bf end / ... / bra end / store`. In `SMLC_PlayerAct`, `if (a) { ...; if (b) x; } break; }`,
+  the outer branch goes to the end and the inner one to the lone jump. In the game's C the first form has been written with the `break` inside the braces, which may not be how it was.
+- **`bt L / bra far / nop / L:` or `bf far`.** The longest direct branch is 246 bytes forward in Sega's programs and 252 in the game, 252 back in both; the shortest one by `bra` whose target isn't
+  just a jump is under 190. The compiler goes by an estimate of the size that we don't have exactly.
+- **`*p++ = v`** in front of inline `set_imask`: `mov.l r6,@r4 / ... / add #4,r4` in seven routines (`SMV2_FilMem32`), ours copies the pointer first.
+- Many differences of one instruction's place in these programs follow from an earlier one that is two bytes long: the scheduler goes by the address. Look at the first difference of a routine only.
