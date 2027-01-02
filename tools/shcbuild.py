@@ -716,8 +716,9 @@ static void old_const_first(code_node *n) {"""),
 """),
     # MDL_OLD_IV 2048: an element's address is stepped only in a table with a name, or at a fixed address, not in one that a variable points to
     # MDL_OLD_IV: 1: an expression of a loop's counter stops being one where the counter, a char or short, is extended. 2: a counter is 32 bits
+    # 524288: 1 isn't for a loop that counts down
     ('shcmdl','scan_derived_induction_expr',"    if ((rank == '\\x03') || (child_rank < rank)) {\n",
-     "    if (old_setting(\"MDL_OLD_IV\") & 1 && child_rank < rank) { node->ivno = 0; return; }\n    if ((rank == '\\x03') || (child_rank < rank)) {\n"),
+     "    if (old_setting(\"MDL_OLD_IV\") & 1 && child_rank < rank && !(old_setting(\"MDL_OLD_IV\") & 524288 && g_cur_loop->lstep < 0)) { node->ivno = 0; return; }\n    if ((rank == '\\x03') || (child_rank < rank)) {\n"),
     ('shcmdl','find_basic_induction_vars',"    if ((kind != 0x28) && (kind != 0x30)) {\n",
      "    if ((kind != 0x28) && (kind != 0x30) && !(old_setting(\"MDL_OLD_IV\") & 2 && kind < 0x10)) {\n"),
     # 4: i * 4 (an array's index) isn't stepped, i << 2 is. 8: only in a loop whose number of rounds is known. 16: no address is stepped.

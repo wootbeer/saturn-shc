@@ -214,6 +214,10 @@ From Sega's library:
   With a `switch` *and* a `break` out of the loop it is made twice here too (128), and the one in front stays although both sides are known:
   `for (i = 1; i < 4; i++)` begins with `tst r13,r13 / bt`, the 1 being in a register (`hit_060A367C`, .65 to .98). Only for the test that turning a loop makes:
   an `if (1)` of the source goes away as in 5.0.
+- **A short or char counter that counts down is stepped as an int** (`MDL_OLD_IV` 524288, in the profile `panzer`): otherwise a counter that is widened for the
+  address isn't stepped (bit 1 of the same setting); with `for (i = 13; i > -1; i--)` the address is stepped after all. Evidence: one routine of 901 instructions, `step_060ADDCA`, with
+  four such loops (likeness .61 to .68). Dropping bit 1 altogether spoils three routines whose loops count up. Of the 2,088 routines written in C no other changes its result, save two
+  that are only half solved, which lose a little.
 - **The start of a stepped address keeps its 0** (`MDL_OLD_IV` 131072, in the profile `panzer`): in a `for` whose body has branches, `table[i].size` is
   stepped from `table + 0`, and where a 0 is in a register anyway it's added: `mov.l =table,r8 / add r13,r8`. 5.0 leaves the 0 out. Ten loops of the game
   have it, in the routines of the first, fifth and tenth episodes that move the spheres of a large enemy. Where the loop starts at 1, the offset goes into the address as in
