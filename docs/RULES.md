@@ -198,7 +198,7 @@ From Sega's library:
 - **Loops that count down** (`MDL_OLD_IV` 32, `MDL_IV_TEMP=101`, `MDL_OLD_DOWN=1`): where two arrays share the index `i << 1`, that is stepped too. With
   `i >= 0` against a constant, and two rounds written out, the test stays at the end and a `bra` leads to it. From 15 routines of the game, all with a number of rounds that is known. Where it isn't,
   as in `for (i = p->n - 1; i >= 0; i--)`, the test is made once in front (`step_060974E2`).
-- **A `for` of which two rounds are written out** (`MDL_OLD_DOWN=127` for the game, 1 for the library): it always keeps the jump to its test, also with a
+- **A `for` of which two rounds are written out** (`MDL_OLD_DOWN=255` for the game, 1 for the library): it always keeps the jump to its test, also with a
   number that is known, and also where the test became one of a pointer against the table's end. Where the game has no such jump, the source had
   `do … while`; the clearest case is `set_colours_06013FD8`, which is the same again when it is written so. A loop that was turned to count down to 0
   has none. The same holds for a counted `for` that is *not* written out, be it that its rounds are odd and can't be divided by three (8: seven rounds in
@@ -207,6 +207,9 @@ From Sega's library:
   Nor is a loop written out whose body has branches, and it keeps the jump too (32: `move_06097C34`), unless it holds another loop (`send_06097252`) or
   its counter is a `short` (`step_0609C254`). The same with a `switch` in the body (64), where 5.0 doesn't count the rounds at all and then makes the test
   twice, in front and at the end. `draw_0609A838` has no jump and no such test: its loop is a `do … while`.
+  With a `switch` *and* a `break` out of the loop it is made twice here too (128), and the one in front stays although both sides are known:
+  `for (i = 1; i < 4; i++)` begins with `tst r13,r13 / bt`, the 1 being in a register (`hit_060A367C`, .65 to .98). Only for the test that turning a loop makes:
+  an `if (1)` of the source goes away as in 5.0.
 - **The start of a stepped address keeps its 0** (`MDL_OLD_IV` 131072, in the profile `panzer`): in a `for` whose body has branches, `table[i].size` is
   stepped from `table + 0`, and where a 0 is in a register anyway it's added: `mov.l =table,r8 / add r13,r8`. 5.0 leaves the 0 out. Ten loops of the game
   have it, in the routines of the first, fifth and tenth episodes that move the spheres of a large enemy. Where the loop starts at 1, the offset goes into the address as in
